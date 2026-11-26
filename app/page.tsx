@@ -162,6 +162,7 @@ export default function BookingPage() {
   const [customInvoice, setCustomInvoice] = useState<any | null>(null);
   const [receipt, setReceipt] = useState<any | null>(null);
   const [copiedNote, setCopiedNote] = useState(false);
+  const [isSavingReceipt, setIsSavingReceipt] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
 
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -492,10 +493,171 @@ export default function BookingPage() {
     if (!receipt) return;
     const servicesText = (receipt.services || []).join('، ') || 'خدمات سالن';
     const timeRange = receipt.end_time ? `${receipt.start_time} الی ${receipt.end_time}` : receipt.start_time;
-    const text = `رسید نوبت ${salon.name || 'سالن پیرایش الف'}\n${getFirstName(receipt.customer_name)} عزیز، نوبت شما قطعی شد:\nآرایشگر: ${receipt.operator_name}\nخدمات: ${servicesText}\nتاریخ: ${receipt.date}\nساعت: ${timeRange}\nمبلغ پرداختی: ${Number(receipt.amount || 0).toLocaleString('fa-IR')} تومان\nکد پیگیری: ${receipt.ref_id || receipt.id}`;
+    const text = `رسید نوبت ${salon.name || 'سالن پیرایش الف'}\n${getFirstName(receipt.customer_name)} عزیز، نوبت شما قطعی شد:\nآرایشگر: ${receipt.operator_name}\nخدمات: ${servicesText}\nتاریخ: ${receipt.date}\nساعت: ${timeRange}\nمبلغ پرداختی: ${Number(receipt.amount || 0).toLocaleString('fa-IR')} تومان\nکد پیگیری: ${receipt.ref_id || receipt.id}\n\nلطفاً هنگام مراجعه به سالن این رسید را نشان دهید.`;
     navigator.clipboard.writeText(text);
     setCopiedNote(true);
     setTimeout(() => setCopiedNote(false), 2500);
+  };
+
+  const downloadReceiptScreenshot = () => {
+    if (!receipt) return;
+    setIsSavingReceipt(true);
+    try {
+      const canvas = document.createElement('canvas');
+      const W = 900;
+      const H = 1220;
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const drawRoundRect = (x: number, y: number, w: number, h: number, r: number) => {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.lineTo(x + w - r, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+        ctx.lineTo(x + w, y + h - r);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+        ctx.lineTo(x + r, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+        ctx.lineTo(x, y + r);
+        ctx.quadraticCurveTo(x, y, x + r, y);
+        ctx.closePath();
+      };
+
+      // پس‌زمینه
+      ctx.fillStyle = '#07090f';
+      ctx.fillRect(0, 0, W, H);
+
+      // کارت اصلی رسید
+      drawRoundRect(40, 40, W - 80, H - 80, 40);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+      ctx.stroke();
+
+      // دایره تیک سبز
+      ctx.beginPath();
+      ctx.arc(W / 2, 130, 46, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(16, 185, 129, 0.16)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#10b981';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - 20, 130);
+      ctx.lineTo(W / 2 - 5, 146);
+      ctx.lineTo(W / 2 + 22, 114);
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#34d399';
+      ctx.stroke();
+
+      // عنوان و نام سالن
+      ctx.direction = 'rtl';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 34px Tahoma, Arial, sans-serif';
+      ctx.fillText('پرداخت تایید شد و نوبت قطعی گردید', W / 2, 225);
+
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 24px Tahoma, Arial, sans-serif';
+      ctx.fillText(salon.name || 'سالن پیرایش الف', W / 2, 268);
+
+      // کادر پیغام ارائه رسید به سالن
+      drawRoundRect(80, 298, W - 160, 86, 22);
+      ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
+      ctx.stroke();
+
+      ctx.fillStyle = '#fcd34d';
+      ctx.font = 'bold 22px Tahoma, Arial, sans-serif';
+      ctx.fillText('لطفاً هنگام مراجعه به سالن، این رسید را نشان دهید', W / 2, 349);
+
+      // کادر جدول اطلاعات
+      drawRoundRect(80, 412, W - 160, 560, 26);
+      ctx.fillStyle = '#090e1a';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#1e293b';
+      ctx.stroke();
+
+      const servicesText = (receipt.services || []).join('، ') || 'خدمات سالن';
+      const timeRange = receipt.end_time ? `${receipt.start_time} الی ${receipt.end_time}` : receipt.start_time;
+      const rows = [
+        { label: 'نام مشتری:', value: receipt.customer_name || 'نامشخص', color: '#ffffff' },
+        { label: 'شماره تماس:', value: receipt.customer_phone || '-', color: '#e2e8f0' },
+        { label: 'آرایشگر:', value: receipt.operator_name || '-', color: '#60a5fa' },
+        { label: 'خدمات:', value: servicesText.length > 34 ? servicesText.slice(0, 34) + '...' : servicesText, color: '#f8fafc' },
+        { label: 'تاریخ نوبت:', value: receipt.date || '-', color: '#ffffff' },
+        { label: 'ساعت رزرو:', value: timeRange || '-', color: '#34d399' },
+        { label: 'مبلغ پرداختی:', value: `${Number(receipt.amount || 0).toLocaleString('fa-IR')} تومان`, color: '#34d399' },
+        { label: 'کد پیگیری:', value: String(receipt.ref_id || receipt.id || '-'), color: '#fbbf24' }
+      ];
+
+      let y = 468;
+      rows.forEach((row, idx) => {
+        ctx.direction = 'rtl';
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '22px Tahoma, Arial, sans-serif';
+        ctx.fillText(row.label, W - 115, y);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = row.color;
+        ctx.font = 'bold 23px Tahoma, Arial, sans-serif';
+        ctx.fillText(row.value, 115, y);
+
+        if (idx < rows.length - 1) {
+          ctx.beginPath();
+          ctx.moveTo(110, y + 24);
+          ctx.lineTo(W - 110, y + 24);
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = '#1e293b';
+          ctx.stroke();
+        }
+        y += 66;
+      });
+
+      // کادر نکات مهم
+      drawRoundRect(80, 996, W - 160, 136, 22);
+      ctx.fillStyle = 'rgba(59, 130, 246, 0.12)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(59, 130, 246, 0.35)';
+      ctx.stroke();
+
+      ctx.direction = 'rtl';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#93c5fd';
+      ctx.font = 'bold 21px Tahoma, Arial, sans-serif';
+      ctx.fillText('نکات مهم حضور در سالن:', W - 110, 1038);
+
+      ctx.fillStyle = '#dbeafe';
+      ctx.font = '19px Tahoma, Arial, sans-serif';
+      const arrival = salon.arrival_rule || 'لطفاً ۵ الی ۱۰ دقیقه قبل از ساعت رزرو در سالن حضور داشته باشید.';
+      ctx.fillText(`• ${arrival.length > 62 ? arrival.slice(0, 62) + '...' : arrival}`, W - 110, 1076);
+      const addrLine = salonAddress ? `نشانی: ${salonAddress}` : 'کد پیگیری را برای پیگیری یا لغو نوبت نزد خود نگه دارید.';
+      ctx.fillText(`• ${addrLine.length > 62 ? addrLine.slice(0, 62) + '...' : addrLine}`, W - 110, 1110);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.download = `receipt-${receipt.ref_id || receipt.id || 'alef'}.png`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      showToast('تصویر رسید با موفقیت ذخیره شد ✓', 'success');
+    } catch {
+      showToast('خطا در ذخیره تصویر رسید', 'error');
+    } finally {
+      setIsSavingReceipt(false);
+    }
   };
 
   const currentOpPortfolios = (db.portfolios || []).filter((p: any) => p.operator_id === operatorId);
@@ -624,19 +786,24 @@ export default function BookingPage() {
         </div>
       )}
 
-      {/* رسید کامل موفقیت */}
+      {/* رسید کامل موفقیت با دکمه اسکرین‌شات */}
       {receipt && (
         <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 animate-fadeIn">
-          <div className="max-w-md w-full bg-slate-900 border border-emerald-500/40 text-white rounded-3xl p-6 shadow-2xl space-y-4 text-center max-h-[92vh] overflow-y-auto">
-            <div className="w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-10 h-10 text-emerald-400" />
+          <div className="max-w-md w-full bg-slate-900 border border-emerald-500/40 text-white rounded-3xl p-5 sm:p-6 shadow-2xl space-y-3.5 text-center max-h-[92vh] overflow-y-auto">
+            <div className="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-9 h-9 text-emerald-400" />
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-base font-black text-white">پرداخت تایید شد و نوبت قطعی گردید!</h3>
+              <h3 className="text-base font-black text-white">پرداخت تایید شد و نوبت قطعی گردید! 🎉</h3>
               <p className="text-[11px] text-emerald-300 font-bold">
-                {getFirstName(receipt.customer_name)} عزیز، منتظر دیدار شما در {salon.name || 'سالن پیرایش الف'} هستیم.
+                {getFirstName(receipt.customer_name)} عزیز، نوبت شما در {salon.name || 'سالن پیرایش الف'} ثبت نهایی شد.
               </p>
+            </div>
+
+            <div className="p-3 bg-amber-500/15 border border-amber-500/40 rounded-2xl text-xs text-amber-200 font-bold flex items-center justify-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>لطفاً هنگام مراجعه به سالن، این رسید را نشان دهید.</span>
             </div>
 
             <div className="text-xs space-y-2.5 bg-slate-950/90 border border-slate-800 p-4 rounded-2xl text-right">
@@ -693,19 +860,30 @@ export default function BookingPage() {
 
             <div className="p-3.5 bg-blue-500/10 border border-blue-500/30 rounded-2xl text-[11px] text-blue-200 text-right space-y-1.5 leading-5">
               <p className="font-bold text-blue-300 flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5" /> نکات مهم حضور در سالن:
+                <Info className="w-3.5 h-3.5" /> نکات مهم حضور در {salon.name || 'سالن الف'}:
               </p>
               <p>• {salon.arrival_rule || 'لطفاً ۵ الی ۱۰ دقیقه قبل از ساعت رزرو در سالن حضور داشته باشید.'}</p>
               <p>• {salon.cancellation_rule || 'کد پیگیری بالا را برای پیگیری یا لغو احتمالی نوبت نزد خود نگه دارید.'}</p>
+              {salonAddress && <p>• نشانی: {salonAddress}</p>}
             </div>
+
+            <button
+              type="button"
+              onClick={downloadReceiptScreenshot}
+              disabled={isSavingReceipt}
+              className="w-full py-3 bg-gradient-to-l from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 rounded-xl text-xs font-black shadow-lg shadow-amber-500/20 transition flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              {isSavingReceipt ? 'در حال آماده‌سازی تصویر...' : 'ذخیره تصویر رسید (اسکرین‌شات)'}
+            </button>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button onClick={copyAppointmentText} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
                 <Copy className="w-3.5 h-3.5 text-amber-400" />
-                {copiedNote ? 'کپی شد ✓' : 'کپی کامل رسید'}
+                {copiedNote ? 'کپی شد ✓' : 'کپی مشخصات نوبت'}
               </button>
               <button onClick={() => { setReceipt(null); setSelectedStartTime(null); loadData(); }} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition">
-                تأیید و بازگشت
+                رزرو نوبت جدید
               </button>
             </div>
           </div>
