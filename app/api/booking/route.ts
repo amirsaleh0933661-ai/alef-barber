@@ -288,11 +288,22 @@ async function sendTestBaleNotification(
 export async function GET(req: Request) {
   const db = await getDb();
 
-  return NextResponse.json(db, {
-    headers: {
-      'Cache-Control': 'no-store, no-cache, must-revalidate'
+  // فقط نوبت‌هایی که پرداخت آن‌ها قطعی و موفق (PAID) شده باشد نمایش داده می‌شوند
+  const paidBookings = (db.bookings || []).filter(
+    (b: any) => b.payment_status === 'PAID'
+  );
+
+  return NextResponse.json(
+    {
+      ...db,
+      bookings: paidBookings
+    },
+    {
+      headers: {
+        'Cache-Control': 'no-store, no-cache, must-revalidate'
+      }
     }
-  });
+  );
 }
 
 export async function POST(req: Request) {
