@@ -160,7 +160,6 @@ export default function BookingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   const [customInvoice, setCustomInvoice] = useState<any | null>(null);
-  const [manualRefInput, setManualRefInput] = useState('');
   const [receipt, setReceipt] = useState<any | null>(null);
   const [copiedNote, setCopiedNote] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
@@ -268,36 +267,6 @@ export default function BookingPage() {
 
     return () => clearInterval(interval);
   }, [customInvoice]);
-
-  const handleManualPaymentSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualRefInput.trim()) {
-      showToast('لطفاً کد رهگیری یا کد پرداخت را وارد کنید.', 'error');
-      return;
-    }
-    try {
-      const res = await fetch('/api/booking', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'submit_manual_payment_code',
-          booking_id: customInvoice.booking_id || customInvoice.tracking_code,
-          manual_ref: manualRefInput.trim()
-        })
-      });
-      const result = await res.json();
-      if (result.success) {
-        setReceipt(result.booking);
-        setCustomInvoice(null);
-        showToast('کد پرداخت ثبت و نوبت قطعی شد ✓', 'success');
-        loadData();
-      } else {
-        showToast(result.error || 'خطا در ثبت کد پرداخت', 'error');
-      }
-    } catch {
-      showToast('خطای شبکه در ثبت کد پرداخت', 'error');
-    }
-  };
 
   useEffect(() => {
     const opServices = (db.services || []).filter((s: any) => s.operator_id === operatorId);
@@ -521,7 +490,9 @@ export default function BookingPage() {
 
   const copyAppointmentText = () => {
     if (!receipt) return;
-    const text = `نوبت سالن پیرایش الف\n${getFirstName(receipt.customer_name)} عزیز، نوبت شما ثبت شد:\nآرایشگر: ${receipt.operator_name}\nتاریخ: ${receipt.date}\nساعت: ${receipt.start_time}\nکد پیگیری: ${receipt.ref_id}`;
+    const servicesText = (receipt.services || []).join('، ') || 'خدمات سالن';
+    const timeRange = receipt.end_time ? `${receipt.start_time} الی ${receipt.end_time}` : receipt.start_time;
+    const text = `رسید نوبت ${salon.name || 'سالن پیرایش الف'}\n${getFirstName(receipt.customer_name)} عزیز، نوبت شما قطعی شد:\nآرایشگر: ${receipt.operator_name}\nخدمات: ${servicesText}\nتاریخ: ${receipt.date}\nساعت: ${timeRange}\nمبلغ پرداختی: ${Number(receipt.amount || 0).toLocaleString('fa-IR')} تومان\nکد پیگیری: ${receipt.ref_id || receipt.id}`;
     navigator.clipboard.writeText(text);
     setCopiedNote(true);
     setTimeout(() => setCopiedNote(false), 2500);
@@ -638,58 +609,105 @@ export default function BookingPage() {
               </button>
             </div>
 
-            <form onSubmit={handleManualPaymentSubmit} className="bg-slate-950 p-3.5 rounded-2xl border border-slate-800 space-y-2">
-              <label className="text-[11px] font-bold text-amber-400 block">
-                کد رهگیری تراکنش یا فیش پرداختی (اختیاری):
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="مثال: TCO-98765"
-                  value={manualRefInput}
-                  onChange={(e) => setManualRefInput(e.target.value)}
-                  className="flex-1 bg-slate-900 border border-slate-700 text-white text-xs p-2.5 rounded-xl font-mono uppercase focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 rounded-xl text-xs font-bold transition"
-                >
-                  ثبت کد
-                </button>
+            <div className="bg-emerald-500/10 border border-emerald-500/30 p-3.5 rounded-2xl flex items-center gap-3 text-right">
+              <RefreshCw className="w-5 h-5 text-emerald-400 animate-spin shrink-0" />
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-emerald-300">در انتظار تأیید خودکار واریز...</p>
+                <p className="text-[10px] text-slate-300 leading-5">پس از واریز دقیق مبلغ بالا، چند ثانیه صبر کنید؛ نوبت شما به صورت خودکار تأیید و رسید صادر می‌شود.</p>
               </div>
-            </form>
+            </div>
 
             <button onClick={() => setCustomInvoice(null)} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition">
-              بستن صفحه
+              انصراف و بستن صفحه
             </button>
           </div>
         </div>
       )}
 
-      {/* رسید موفقیت */}
+      {/* رسید کامل موفقیت */}
       {receipt && (
-        <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4">
-          <div className="max-w-md w-full bg-slate-900 border border-emerald-500/40 text-white rounded-3xl p-6 shadow-2xl space-y-4 text-center">
-            <CheckCircle2 className="w-14 h-14 text-emerald-400 mx-auto" />
-            <h3 className="text-base font-black">پرداخت تایید شد و نوبت قطعی گردید! 🎉</h3>
-            <div className="text-xs space-y-2 bg-slate-800/60 p-4 rounded-2xl text-right">
-              <div className="flex justify-between"><span className="text-slate-400">مشتری:</span><span className="font-bold">{receipt.customer_name}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">آرایشگر:</span><span className="font-bold text-blue-400">{receipt.operator_name}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">تاریخ و ساعت:</span><span className="font-mono">{receipt.date} ساعت {receipt.start_time}</span></div>
-              <div className="flex justify-between"><span className="text-slate-400">کد پیگیری:</span><span className="font-mono text-amber-400">{receipt.ref_id}</span></div>
+        <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-xl flex items-center justify-center p-4 animate-fadeIn">
+          <div className="max-w-md w-full bg-slate-900 border border-emerald-500/40 text-white rounded-3xl p-6 shadow-2xl space-y-4 text-center max-h-[92vh] overflow-y-auto">
+            <div className="w-16 h-16 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-10 h-10 text-emerald-400" />
             </div>
 
-            <div className="p-3 bg-blue-500/10 border border-blue-500/30 rounded-2xl text-[11px] text-blue-200 text-right space-y-1">
-              <p className="font-bold">📌 نکات مهم حضور در سالن الف:</p>
-              <p>• لطفاً ۵ الی ۱۰ دقیقه قبل از ساعت رزرو در سالن حضور داشته باشید.</p>
+            <div className="space-y-1">
+              <h3 className="text-base font-black text-white">پرداخت تایید شد و نوبت قطعی گردید!</h3>
+              <p className="text-[11px] text-emerald-300 font-bold">
+                {getFirstName(receipt.customer_name)} عزیز، منتظر دیدار شما در {salon.name || 'سالن پیرایش الف'} هستیم.
+              </p>
             </div>
 
-            <button onClick={copyAppointmentText} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl text-xs font-bold transition">
-              {copiedNote ? 'کپی شد ✓' : 'کپی مشخصات نوبت'}
-            </button>
-            <button onClick={() => { setReceipt(null); setSelectedStartTime(null); loadData(); }} className="w-full py-3 bg-emerald-600 text-white rounded-xl text-xs font-bold">
-              رزرو نوبت جدید
-            </button>
+            <div className="text-xs space-y-2.5 bg-slate-950/90 border border-slate-800 p-4 rounded-2xl text-right">
+              <div className="flex justify-between items-center pb-2 border-b border-slate-800/80">
+                <span className="text-slate-400">نام مشتری:</span>
+                <span className="font-bold text-white">{receipt.customer_name}</span>
+              </div>
+              <div className="flex justify-between items-center pb-2 border-b border-slate-800/80">
+                <span className="text-slate-400">شماره تماس:</span>
+                <span className="font-mono text-slate-200" dir="ltr">{receipt.customer_phone}</span>
+              </div>
+              <div className="flex justify-between items-center pb-2 border-b border-slate-800/80">
+                <span className="text-slate-400">آرایشگر:</span>
+                <span className="font-bold text-blue-400">{receipt.operator_name}</span>
+              </div>
+              <div className="flex justify-between items-start gap-3 pb-2 border-b border-slate-800/80">
+                <span className="text-slate-400 shrink-0">خدمات انتخابی:</span>
+                <span className="font-bold text-slate-100 text-left">
+                  {(receipt.services || []).join('، ') || 'خدمات سالن'}
+                </span>
+              </div>
+              <div className="flex justify-between items-center pb-2 border-b border-slate-800/80">
+                <span className="text-slate-400">تاریخ نوبت:</span>
+                <span className="font-mono font-bold text-white">{receipt.date}</span>
+              </div>
+              <div className="flex justify-between items-center pb-2 border-b border-slate-800/80">
+                <span className="text-slate-400">ساعت رزرو:</span>
+                <span className="font-mono font-bold text-emerald-400">
+                  {receipt.start_time}{receipt.end_time ? ` الی ${receipt.end_time}` : ''}
+                  {receipt.duration ? ` (${formatDuration(Number(receipt.duration))})` : ''}
+                </span>
+              </div>
+              <div className="flex justify-between items-center pb-2 border-b border-slate-800/80">
+                <span className="text-slate-400">مبلغ پرداختی:</span>
+                <span className="font-mono font-black text-emerald-400">
+                  {Number(receipt.amount || 0).toLocaleString('fa-IR')} تومان
+                </span>
+              </div>
+              <div className="flex justify-between items-center pt-0.5">
+                <span className="text-slate-400">کد پیگیری نوبت:</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(String(receipt.ref_id || receipt.id));
+                    showToast('کد پیگیری کپی شد ✓', 'success');
+                  }}
+                  className="inline-flex items-center gap-1.5 font-mono font-black text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-lg hover:bg-amber-500/20 transition"
+                >
+                  <span>{receipt.ref_id || receipt.id}</span>
+                  <Copy className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3.5 bg-blue-500/10 border border-blue-500/30 rounded-2xl text-[11px] text-blue-200 text-right space-y-1.5 leading-5">
+              <p className="font-bold text-blue-300 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5" /> نکات مهم حضور در سالن:
+              </p>
+              <p>• {salon.arrival_rule || 'لطفاً ۵ الی ۱۰ دقیقه قبل از ساعت رزرو در سالن حضور داشته باشید.'}</p>
+              <p>• {salon.cancellation_rule || 'کد پیگیری بالا را برای پیگیری یا لغو احتمالی نوبت نزد خود نگه دارید.'}</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button onClick={copyAppointmentText} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
+                <Copy className="w-3.5 h-3.5 text-amber-400" />
+                {copiedNote ? 'کپی شد ✓' : 'کپی کامل رسید'}
+              </button>
+              <button onClick={() => { setReceipt(null); setSelectedStartTime(null); loadData(); }} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-black transition">
+                تأیید و بازگشت
+              </button>
+            </div>
           </div>
         </div>
       )}
