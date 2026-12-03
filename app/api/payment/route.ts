@@ -1,4 +1,3 @@
-
 import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
@@ -213,7 +212,7 @@ export async function GET(req: Request) {
     );
 
     if (pendingBooking) {
-      await confirmBooking(db, pendingBooking, refId);
+      await confirmBooking(db, pendingBooking, refId ?? undefined);
 
       return NextResponse.redirect(
         `${baseUrl}/?payment_status=success&booking_id=${pendingBooking.id}&ref_id=${pendingBooking.ref_id}`
@@ -225,7 +224,7 @@ export async function GET(req: Request) {
     );
   }
 
-  await confirmBooking(db, booking, refId);
+  await confirmBooking(db, booking, refId ?? undefined);
 
   return NextResponse.redirect(
     `${baseUrl}/?payment_status=success&booking_id=${booking.id}&ref_id=${booking.ref_id}`
@@ -260,7 +259,7 @@ export async function POST(req: Request) {
     await confirmBooking(
       db,
       targetBooking,
-      body.ref_id || body.tracking_code
+      body.ref_id || body.tracking_code || undefined
     );
 
     return NextResponse.json({
