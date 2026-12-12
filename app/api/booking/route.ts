@@ -7,8 +7,6 @@ const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
 let redisClient: Redis | null = null;
 
-const FALLBACK_BALE_TOKEN = '1548765716:CzJDzh3MI5W2bH8s1wwqEPQ-UUIv4UwtDns';
-const FALLBACK_CHAT_ID = '1545240903';
 
 function getRedis(): Redis | null {
   if (!redisClient && redisUrl) {
@@ -141,7 +139,7 @@ async function sendBaleNotification(
 ) {
   try {
     const token = String(
-      db?.salon_info?.bale_bot_token || FALLBACK_BALE_TOKEN
+      process.env.BALE_BOT_TOKEN || db?.salon_info?.bale_bot_token || ''
     ).trim();
 
     const operator = (db.operators || []).find(
@@ -149,7 +147,7 @@ async function sendBaleNotification(
     );
 
     const chatId = String(
-      operator?.bale_chat_id || FALLBACK_CHAT_ID
+      operator?.bale_chat_id || ''
     ).trim();
 
     if (!token || !chatId) {
@@ -204,11 +202,11 @@ async function sendTestBaleNotification(
   booking: any
 ) {
   const token = String(
-    db?.salon_info?.bale_bot_token || FALLBACK_BALE_TOKEN
+    process.env.BALE_BOT_TOKEN || db?.salon_info?.bale_bot_token || ''
   ).trim();
 
   const chatId = String(
-    operator?.bale_chat_id || FALLBACK_CHAT_ID
+    operator?.bale_chat_id || ''
   ).trim();
 
   if (!token) {
