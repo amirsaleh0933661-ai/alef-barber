@@ -252,7 +252,8 @@ export default function BookingPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ 
             action: 'check_booking_status', 
-            booking_id: customInvoice.booking_id || customInvoice.tracking_code 
+            booking_id: customInvoice.booking_id || customInvoice.tracking_code,
+            access_token: customInvoice.access_token
           })
         });
         const data = await res.json();

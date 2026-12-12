@@ -192,7 +192,8 @@ export default function OperatorPanel() {
 
   const loadData = async () => {
     try {
-      const res = await fetch('/api/booking');
+      const res = await fetch('/api/booking?view=operator', { cache: 'no-store', credentials: 'same-origin' });
+      if (!res.ok) return;
       const data = await res.json();
 
       setDb(data);
@@ -240,33 +241,27 @@ export default function OperatorPanel() {
   }, []);
 
   useEffect(() => {
-    const savedOp = localStorage.getItem('op_session');
-
-    if (savedOp) {
-      try {
-        const parsed = JSON.parse(savedOp);
-
-        if (
-          parsed.username?.toLowerCase() === 'admin' ||
-          parsed.id === 99
-        ) {
-          parsed.role = 'developer';
-        }
-
-        setOperator(parsed);
-        const adv = parsed.min_advance_hours !== undefined && parsed.min_advance_hours !== null ? parsed.min_advance_hours : 3;
+    fetch('/api/auth', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('not authenticated');
+        return res.json();
+      })
+      .then((data) => {
+        if (!data?.operator) throw new Error('invalid session');
+        setOperator(data.operator);
+        localStorage.setItem('op_session', JSON.stringify(data.operator));
+        const adv = data.operator.min_advance_hours !== undefined && data.operator.min_advance_hours !== null ? data.operator.min_advance_hours : 3;
         setMyMinAdvanceHours(String(adv));
-        setMyBaleChatIdInput(parsed.bale_chat_id || '');
-      } catch {
+        setMyBaleChatIdInput(data.operator.bale_chat_id || '');
+        loadData();
+      })
+      .catch(() => {
         localStorage.removeItem('op_session');
-      }
-    }
+        setOperator(null);
+      });
 
     const savedTheme = localStorage.getItem('op_theme') as ThemeMode;
-
-    if (savedTheme === 'light' || savedTheme === 'dark') {
-      setTheme(savedTheme);
-    }
+    if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
   }, []);
 
   useEffect(() => {
@@ -308,53 +303,33 @@ export default function OperatorPanel() {
     }
   };
 
-  const handleLogin = (e?: React.FormEvent) => {
+  const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-
     setLoginError('');
-
     const targetUser = loginUsername.trim().toLowerCase();
     const targetPass = loginPassword.trim();
-
-    if (targetUser === 'admin' && targetPass === 'admin') {
-      const dev = {
-        id: 99,
-        name: 'برنامه‌نویس و مدیر کل',
-        username: 'admin',
-        role: 'developer'
-      };
-
-      setOperator(dev);
-      localStorage.setItem('op_session', JSON.stringify(dev));
-      setActiveTab('payment_gateways');
-
-      showToast('ورود با دسترسی کامل برنامه‌نویس', 'success');
-      loadData();
-
-      return;
+    try {
+      const res = await fetch('/api/auth', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'login', username: targetUser, password: targetPass })
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success || !result.operator) {
+        setLoginError(result.error || 'نام کاربری یا رمز عبور اشتباه است.');
+        return;
+      }
+      setOperator(result.operator);
+      localStorage.setItem('op_session', JSON.stringify(result.operator));
+      setActiveTab(result.operator.role === 'developer' ? 'payment_gateways' : 'salon_stats');
+      showToast(`خوش آمدید ${result.operator.name}`, 'success');
+      await loadData();
+    } catch {
+      setLoginError('ارتباط با سرور برقرار نشد. دوباره تلاش کنید.');
     }
-
-    const found = (db.operators || []).find(
-      (op: any) =>
-        op.username.toLowerCase() === targetUser &&
-        op.password === targetPass
-    );
-
-    if (found) {
-      setOperator(found);
-      localStorage.setItem('op_session', JSON.stringify(found));
-      setActiveTab('salon_stats');
-
-      showToast(`خوش آمدید ${found.name}`, 'success');
-      loadData();
-
-      return;
-    }
-
-    setLoginError('نام کاربری یا رمز عبور اشتباه است.');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try { await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) }); } catch {}
     localStorage.removeItem('op_session');
     setOperator(null);
     setTestDeveloperPassword('');

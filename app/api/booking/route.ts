@@ -2,22 +2,36 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
+import { randomBytes, timingSafeEqual } from 'crypto';
+import { readOperatorToken, safeOperator } from '@/lib/auth';
 
 const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
 let redisClient: Redis | null = null;
+let localReservationBusy = false;
 
 
 function getRedis(): Redis | null {
   if (!redisClient && redisUrl) {
-    try {
-      redisClient = new Redis(redisUrl, {
-        maxRetriesPerRequest: 2,
-        connectTimeout: 5000
-      });
-    } catch (e) {}
+    redisClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, connectTimeout: 5000, lazyConnect: true });
   }
   return redisClient;
+}
+
+
+async function acquireReservationLock(): Promise<null | (() => Promise<void>)> {
+  const client = getRedis();
+  const key = 'alef_bale_reservation_lock';
+  const nonce = randomBytes(16).toString('hex');
+  if (client) {
+    if (client.status === 'wait') await client.connect();
+    const result = await client.set(key, nonce, 'PX', 60000, 'NX');
+    if (result !== 'OK') return null;
+    return async () => { try { await client.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, nonce); } catch (error) { console.error('Booking lock release failed:', error); } };
+  }
+  if (localReservationBusy) return null;
+  localReservationBusy = true;
+  return async () => { localReservationBusy = false; };
 }
 
 function timeToMins(t: string): number {
@@ -38,7 +52,7 @@ async function getDb() {
     try {
       const cached = await client.get('alef_barber_db');
       if (cached) return JSON.parse(cached);
-    } catch (err) {}
+    } catch (err) { throw new Error('اتصال به پایگاه داده برقرار نشد.'); }
   }
 
   try {
@@ -48,72 +62,9 @@ async function getDb() {
   } catch (e) {}
 
   return {
-    bookings: [],
-    salon_info: {
-      name: 'سالن پیرایش الف',
-      phone: '09120000000',
-      address: 'تهران، خیابان ولیعصر، پلاک ۱۲۳',
-      instagram: 'alef_salon',
-      map_url: 'https://maps.google.com',
-      arrival_rule: 'لطفاً ۵ دقیقه قبل در سالن حضور داشته باشید.',
-      cancellation_rule: 'کنسلی نوبت تا ۳ ساعت قبل امکان‌پذیر است.',
-      tcart_api_key: 'sk_AmPTCVFuTeH5K3xnnae5YaZIhq3Mrrdr9nCbMpU0k38',
-      bale_bot_token: ''
-    },
-    operators: [
-      {
-        id: 1,
-        name: 'فرزاد',
-        username: 'farzad',
-        password: '123',
-        phone: '09121111111',
-        instagram: 'farzad_barber',
-        min_advance_hours: 3,
-        bale_chat_id: '',
-        role: 'barber'
-      },
-      {
-        id: 2,
-        name: 'فرهاد',
-        username: 'farhad',
-        password: '456',
-        phone: '09122222222',
-        instagram: 'farhad_barber',
-        min_advance_hours: 3,
-        bale_chat_id: '',
-        role: 'barber'
-      },
-      {
-        id: 99,
-        name: 'برنامه‌نویس و مدیر کل',
-        username: 'admin',
-        password: 'admin',
-        phone: '',
-        role: 'developer'
-      }
-    ],
-    services: [],
-    portfolios: [],
-    intervals: [],
-    discounts: [
-      {
-        code: 'ALEF20',
-        type: 'percent',
-        value: 20,
-        active: true,
-        operator_id: null,
-        usage_count: 0
-      },
-      {
-        code: 'FARZAD10',
-        type: 'percent',
-        value: 10,
-        active: true,
-        operator_id: 1,
-        usage_count: 0
-      }
-    ],
-    off_days: []
+    operators: [], services: [], discounts: [], slots: [], bookings: [], shifts: [],
+    intervals: [], current_theme: 'default', portfolios: [], off_days: [],
+    salon_info: { name: 'سالن پیرایش الف', tcart_api_key: '', tcart_callback_secret: '', bale_bot_token: '' }
   };
 }
 
@@ -124,12 +75,12 @@ async function saveDb(data: any) {
     try {
       await client.set('alef_barber_db', JSON.stringify(data));
       return;
-    } catch (err) {}
+    } catch (err) { throw new Error('ذخیره در پایگاه داده انجام نشد.'); }
   }
 
   try {
     fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
-  } catch (e) {}
+  } catch (e) { throw new Error('ذخیره اطلاعات در فایل محلی انجام نشد.'); }
 }
 
 async function sendBaleNotification(
@@ -139,7 +90,7 @@ async function sendBaleNotification(
 ) {
   try {
     const token = String(
-      process.env.BALE_BOT_TOKEN || db?.salon_info?.bale_bot_token || ''
+      db?.salon_info?.bale_bot_token || process.env.BALE_BOT_TOKEN || ''
     ).trim();
 
     const operator = (db.operators || []).find(
@@ -202,7 +153,7 @@ async function sendTestBaleNotification(
   booking: any
 ) {
   const token = String(
-    process.env.BALE_BOT_TOKEN || db?.salon_info?.bale_bot_token || ''
+    db?.salon_info?.bale_bot_token || process.env.BALE_BOT_TOKEN || ''
   ).trim();
 
   const chatId = String(
@@ -285,29 +236,94 @@ async function sendTestBaleNotification(
 
 export async function GET(req: Request) {
   const db = await getDb();
-
-  // فقط نوبت‌هایی که پرداخت آن‌ها قطعی و موفق (PAID) شده باشد نمایش داده می‌شوند
-  const paidBookings = (db.bookings || []).filter(
-    (b: any) => b.payment_status === 'PAID'
-  );
-
-  return NextResponse.json(
-    {
-      ...db,
-      bookings: paidBookings
-    },
-    {
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate'
-      }
+  const url = new URL(req.url);
+  const operatorView = url.searchParams.get('view') === 'operator';
+  const safeSalonInfo = (includeSecrets: boolean) => {
+    const info = { ...(db.salon_info || {}) };
+    if (!includeSecrets) {
+      delete info.tcart_api_key; delete info.tcart_callback_secret; delete info.bale_bot_token;
     }
-  );
+    return info;
+  };
+  const paidBookings = (db.bookings || []).filter((b: any) => b.payment_status === 'PAID');
+  const availabilityBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
+
+  if (operatorView) {
+    const secret = String(process.env.AUTH_SECRET || '').trim();
+    const session = readOperatorToken(req, secret);
+    if (!session) return NextResponse.json({ error: 'برای مشاهده پنل ابتدا وارد شوید.' }, { status: 401 });
+    let actor = (db.operators || []).find((o: any) => Number(o.id) === session.operatorId);
+    if (!actor && session.operatorId === 99 && process.env.SITE_OWNER_USERNAME) actor = { id: 99, username: process.env.SITE_OWNER_USERNAME, name: 'مدیر کل', role: 'developer' };
+    if (!actor) return NextResponse.json({ error: 'حساب کاربری معتبر نیست.' }, { status: 401 });
+    const isOwner = actor.role === 'developer' || actor.role === 'owner' || String(actor.username || '').toLowerCase() === 'admin' || Number(actor.id) === 99;
+    const opId = Number(actor.id);
+    const filterOwn = (items: any[]) => isOwner ? items : items.filter((x: any) => Number(x.operator_id) === opId);
+    const operators = (isOwner ? (db.operators || []) : [actor]).map((o: any) => safeOperator(o));
+    const operatorBookings = (isOwner ? paidBookings : paidBookings.filter((b: any) => Number(b.operator_id) === opId)).map((b: any) => { const { customer_access_token: _access, payment_url: _paymentUrl, tcart_invoice_id: _invoice, ...safe } = b; return safe; });
+    return NextResponse.json({
+      ...db,
+      operators,
+      bookings: operatorBookings,
+      services: filterOwn(db.services || []),
+      portfolios: filterOwn(db.portfolios || []),
+      intervals: filterOwn(db.intervals || []),
+      off_days: filterOwn(db.off_days || []),
+      discounts: filterOwn(db.discounts || []),
+      salon_info: safeSalonInfo(isOwner)
+    }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
+  }
+
+  // Public booking data only: never return operator passwords, internal chat IDs,
+  // API credentials, customer names, phone numbers, or payment references.
+  const operators = (db.operators || []).filter((o: any) => ['barber', 'operator'].includes(String(o.role || '').toLowerCase())).map((o: any) => {
+    const { password: _password, username: _username, bale_chat_id: _chatId, ...publicOperator } = o;
+    return publicOperator;
+  });
+  const publicSlotBookings = availabilityBookings.map((b: any) => ({
+    operator_id: b.operator_id, date: b.date, start_time: b.start_time,
+    end_time: b.end_time, duration: b.duration, payment_status: b.payment_status
+  }));
+  return NextResponse.json({
+    ...db,
+    operators,
+    bookings: publicSlotBookings,
+    salon_info: safeSalonInfo(false)
+  }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
 }
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const db = await getDb();
+    let db = await getDb();
+    const action = String(body.action || '');
+    const protectedActions = new Set([
+      'send_test_payment_notification', 'update_salon_info', 'add_operator', 'delete_operator',
+      'update_operator_profile', 'add_discount', 'delete_discount', 'add_portfolio', 'delete_portfolio',
+      'add_service', 'delete_service', 'add_interval', 'delete_interval', 'toggle_off_day',
+      'change_password', 'reset_all_bookings', 'submit_manual_payment_code', 'set_theme', 'cancel_booking'
+    ]);
+    if (protectedActions.has(action)) {
+      const authSecret = String(process.env.AUTH_SECRET || '').trim();
+      const session = readOperatorToken(req, authSecret);
+      if (!session) return NextResponse.json({ success: false, error: 'ابتدا وارد پنل شوید.' }, { status: 401 });
+      let actor = (db.operators || []).find((o: any) => Number(o.id) === session.operatorId);
+      if (!actor && session.operatorId === 99 && process.env.SITE_OWNER_USERNAME) actor = { id: 99, username: process.env.SITE_OWNER_USERNAME, role: 'developer' };
+      if (!actor) return NextResponse.json({ success: false, error: 'حساب کاربری معتبر نیست.' }, { status: 401 });
+      const isOwner = actor.role === 'developer' || actor.role === 'owner' || String(actor.username || '').toLowerCase() === 'admin' || Number(actor.id) === 99;
+      const ownerOnly = new Set(['send_test_payment_notification', 'update_salon_info', 'add_operator', 'delete_operator', 'reset_all_bookings', 'submit_manual_payment_code', 'set_theme']);
+      if (ownerOnly.has(action) && !isOwner) return NextResponse.json({ success: false, error: 'این عملیات فقط برای مدیر کل مجاز است.' }, { status: 403 });
+      if (!isOwner) {
+        if (!['barber', 'operator'].includes(String(actor.role || '').toLowerCase())) return NextResponse.json({ success: false, error: 'دسترسی مجاز نیست.' }, { status: 403 });
+        const ownId = Number(actor.id);
+        let targetOperatorId = Number(body.operator_id || 0);
+        if (action === 'delete_service') targetOperatorId = Number((db.services || []).find((x: any) => String(x.id) === String(body.service_id))?.operator_id || 0);
+        if (action === 'delete_portfolio') targetOperatorId = Number((db.portfolios || []).find((x: any) => String(x.id) === String(body.portfolio_id))?.operator_id || 0);
+        if (action === 'delete_interval') targetOperatorId = Number((db.intervals || []).find((x: any) => String(x.id) === String(body.interval_id))?.operator_id || 0);
+        if (action === 'delete_discount') targetOperatorId = Number((db.discounts || []).find((x: any) => String(x.code).toUpperCase() === String(body.code || '').toUpperCase())?.operator_id || 0);
+        if (action === 'cancel_booking') targetOperatorId = Number((db.bookings || []).find((x: any) => String(x.id) === String(body.booking_id || body.code) || String(x.ref_id) === String(body.booking_id || body.code))?.operator_id || 0);
+        if (targetOperatorId !== ownId) return NextResponse.json({ success: false, error: 'اجازه تغییر اطلاعات آرایشگر دیگر را ندارید.' }, { status: 403 });
+      }
+    }
 
     /* =========================================
        آزمایش پرداخت و اعلان بله
@@ -319,11 +335,13 @@ export async function POST(req: Request) {
       const developer = (db.operators || []).find((o: any) => {
         return (
           String(o.username || '').toLowerCase() === developerUsername &&
-          o.role === 'developer'
+          (o.role === 'developer' || String(o.username || '').toLowerCase() === 'admin' || Number(o.id) === 99)
         );
       });
+      const envOwnerMatch = developerUsername === String(process.env.SITE_OWNER_USERNAME || '').trim().toLowerCase()
+        && developerPassword === String(process.env.SITE_OWNER_PASSWORD || '');
 
-      if (!developer || developer.password !== developerPassword) {
+      if ((!developer || developer.password !== developerPassword) && !envOwnerMatch) {
         return NextResponse.json(
           {
             success: false,
@@ -462,8 +480,14 @@ export async function POST(req: Request) {
         (b: any) => b.id === bookingId || b.ref_id === bookingId
       );
 
-      if (!booking) {
-        return NextResponse.json({ found: false });
+      if (!booking) return NextResponse.json({ found: false });
+      const receivedAccess = String(body.access_token || '');
+      const storedAccess = String(booking.customer_access_token || '');
+      if (!receivedAccess || !storedAccess) return NextResponse.json({ found: false }, { status: 404 });
+      const receivedBuffer = Buffer.from(receivedAccess);
+      const storedBuffer = Buffer.from(storedAccess);
+      if (receivedBuffer.length !== storedBuffer.length || !timingSafeEqual(receivedBuffer, storedBuffer)) {
+        return NextResponse.json({ found: false }, { status: 404 });
       }
 
       if (booking.payment_status === 'PAID') {
@@ -476,10 +500,11 @@ export async function POST(req: Request) {
           }
         }
 
+        const { customer_access_token: _access, ...publicBooking } = booking;
         return NextResponse.json({
           found: true,
           paid: true,
-          booking
+          booking: publicBooking
         });
       }
 
@@ -608,6 +633,13 @@ export async function POST(req: Request) {
         date: target.date,
         time: target.start_time
       });
+    }
+
+    if (body.action === 'set_theme') {
+      if (!['light', 'dark'].includes(String(body.theme))) return NextResponse.json({ success: false, error: 'تم معتبر نیست.' }, { status: 400 });
+      db.current_theme = body.theme;
+      await saveDb(db);
+      return NextResponse.json({ success: true });
     }
 
     if (body.action === 'update_salon_info') {
@@ -942,112 +974,163 @@ export async function POST(req: Request) {
        پرداخت تیکارت (بدون ارسال اعلان قبل از پرداخت)
     ========================================= */
     if (body.action === 'request_card_payment') {
-      const {
-        operator_id,
-        date,
-        start_time,
-        total_duration,
-        customer_name,
-        customer_phone,
-        services,
-        discount_code,
-        amount,
-        booking_id
-      } = body;
-
-      const opId = Number(operator_id) || 1;
-
-      const op = db.operators.find(
-        (o: any) => o.id === opId
-      );
-
-      const barberName = op?.name || 'آرایشگر';
-
-      const reqStartMins = timeToMins(start_time);
-      const reqEndMins = reqStartMins + Number(total_duration);
-      const reqEndTime = minsToTime(reqEndMins);
-
-      const pendingBooking: any = {
-        id: booking_id,
-        operator_id: opId,
-        operator_name: barberName,
-        date,
-        start_time,
-        end_time: reqEndTime,
-        duration: Number(total_duration),
-        customer_name,
-        customer_phone,
-        services: services || [],
-        discount_applied: discount_code || null,
-        amount: Number(amount),
-        payment_status: 'PENDING_PAYMENT',
-        notification_status: 'none',
-        created_at: new Date().toISOString()
-      };
-
-      db.bookings = db.bookings || [];
-      db.bookings.unshift(pendingBooking);
-
-      await saveDb(db);
-
-      const tcartApiKey =
-        db.salon_info?.tcart_api_key ||
-        process.env.TCART_API_KEY ||
-        'sk_AmPTCVFuTeH5K3xnnae5YaZIhq3Mrrdr9nCbMpU0k38';
-
-      const host = req.headers.get('host') || 'alef-barber.vercel.app';
-      const baseUrl = `https://${host}`;
-
+      const releaseLock = await acquireReservationLock();
+      if (!releaseLock) return NextResponse.json({ success: false, error: 'در حال ثبت رزرو دیگری هستیم؛ چند لحظه بعد دوباره تلاش کنید.' }, { status: 409 });
       try {
-        const tcartRes = await fetch(
-          'https://tcartt.com/api/v1/invoices',
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${tcartApiKey}`,
-              'Accept': 'application/json'
-            },
-            body: JSON.stringify({
-              amount_toman: Number(amount),
-              title: `رزرو نوبت سالن الف - ${barberName}`,
-              external_order_id: booking_id,
-              buyer_ref: customer_phone,
-              return_url: `${baseUrl}/?payment_status=success&booking_id=${booking_id}`,
-              callback_url: `${baseUrl}/api/payment`,
-              expires_minutes: 5
-            })
-          }
+        db = await getDb();
+        const {
+          operator_id,
+          date,
+          start_time,
+          total_duration,
+          customer_name,
+          customer_phone,
+          services,
+          discount_code,
+          amount,
+          booking_id
+        } = body;
+
+        const opId = Number(operator_id);
+        const op = (db.operators || []).find(
+          (o: any) => Number(o.id) === opId && ['barber', 'operator'].includes(String(o.role || '').toLowerCase())
         );
+        if (!op) return NextResponse.json({ success: false, error: 'آرایشگر انتخاب‌شده معتبر نیست.' }, { status: 400 });
 
-        const tcartData = await tcartRes.json();
+        const serviceTitles = Array.isArray(services) ? services.map((x: any) => String(x)) : [];
+        const selectedServices = (db.services || []).filter((s: any) => Number(s.operator_id) === opId && serviceTitles.includes(String(s.title)));
+        if (!serviceTitles.length || selectedServices.length !== serviceTitles.length || new Set(serviceTitles).size !== serviceTitles.length) {
+          return NextResponse.json({ success: false, error: 'فهرست خدمات معتبر نیست.' }, { status: 400 });
+        }
+        const expectedDuration = selectedServices.reduce((sum: number, s: any) => sum + Number(s.duration || 30), 0);
+        const subtotal = selectedServices.reduce((sum: number, s: any) => sum + Number(s.price || 0), 0);
+        if (Number(total_duration) !== expectedDuration) return NextResponse.json({ success: false, error: 'مدت‌زمان خدمات با اطلاعات ثبت‌شده مطابقت ندارد.' }, { status: 400 });
 
-        if (tcartRes.ok && tcartData) {
-          pendingBooking.ref_id = tcartData.tracking_code;
+        let expectedAmount = subtotal;
+        let discount = null as any;
+        if (discount_code) {
+          discount = (db.discounts || []).find((d: any) => String(d.code || '').toUpperCase() === String(discount_code).toUpperCase() && d.active !== false && (!d.operator_id || Number(d.operator_id) === opId));
+          if (!discount) return NextResponse.json({ success: false, error: 'کد تخفیف معتبر نیست.' }, { status: 400 });
+          const discountAmount = discount.type === 'fixed' ? Math.min(subtotal, Number(discount.value || 0)) : Math.round(subtotal * Number(discount.value || discount.percent || 0) / 100);
+          expectedAmount = Math.max(0, subtotal - discountAmount);
+        }
+        if (!Number.isSafeInteger(Number(amount)) || Number(amount) !== expectedAmount || expectedAmount < 1000) {
+          return NextResponse.json({ success: false, error: 'مبلغ رزرو با تعرفه و تخفیف معتبر مطابقت ندارد.' }, { status: 400 });
+        }
+        if (!/^\d{4}\/\d{2}\/\d{2}$/.test(String(date || '')) || !/^\d{2}:\d{2}$/.test(String(start_time || '')) || !/^09\d{9}$/.test(String(customer_phone || '').replace(/[\s-]/g, '')) || String(customer_name || '').trim().length < 3) {
+          return NextResponse.json({ success: false, error: 'اطلاعات تاریخ، ساعت یا مشتری معتبر نیست.' }, { status: 400 });
+        }
+        const reqStartMins = timeToMins(start_time);
+        if (reqStartMins < 0 || reqStartMins >= 1440 || reqStartMins % 30 !== 0 || reqStartMins + expectedDuration > 1440) return NextResponse.json({ success: false, error: 'ساعت انتخابی معتبر نیست.' }, { status: 400 });
+        const todayParts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+        const todayDate = `${todayParts.find((p: any) => p.type === 'year')?.value}/${todayParts.find((p: any) => p.type === 'month')?.value}/${todayParts.find((p: any) => p.type === 'day')?.value}`;
+        if (date < todayDate) return NextResponse.json({ success: false, error: 'تاریخ گذشته قابل رزرو نیست.' }, { status: 400 });
+        if (date === todayDate) { const nowParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()); const nowMins = Number(nowParts.find((p: any) => p.type === 'hour')?.value || 0) * 60 + Number(nowParts.find((p: any) => p.type === 'minute')?.value || 0); if (reqStartMins <= nowMins + Number(op.min_advance_hours || 0) * 60) return NextResponse.json({ success: false, error: 'زمان انتخابی با حداقل فاصله رزرو آرایشگر مطابقت ندارد.' }, { status: 409 }); }
+        const reqEndMins = reqStartMins + expectedDuration;
+        const reqEndTime = minsToTime(reqEndMins);
+        const isOff = (db.off_days || []).some((d: any) => Number(d.operator_id) === opId && d.date === date);
+        const inShift = (db.intervals || []).some((it: any) => Number(it.operator_id) === opId && it.date === date && reqStartMins >= timeToMins(it.start_time) && reqEndMins <= timeToMins(it.end_time));
+        const activeBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
+        const conflict = activeBookings.some((b: any) => Number(b.operator_id) === opId && b.date === date && reqStartMins < timeToMins(b.end_time || minsToTime(timeToMins(b.start_time) + Number(b.duration || 30))) && timeToMins(b.start_time) < reqEndMins);
+        if (isOff || !inShift || conflict) return NextResponse.json({ success: false, error: 'این ساعت در برنامه آرایشگر آزاد نیست؛ لطفاً زمان دیگری انتخاب کنید.' }, { status: 409 });
+        if ((db.bookings || []).some((b: any) => String(b.id) === String(booking_id))) return NextResponse.json({ success: false, error: 'شناسه رزرو تکراری است؛ دوباره تلاش کنید.' }, { status: 409 });
+        const barberName = op.name || 'آرایشگر';
 
+        const pendingBooking: any = {
+          id: booking_id,
+          operator_id: opId,
+          operator_name: barberName,
+          date,
+          start_time,
+          end_time: reqEndTime,
+          duration: Number(total_duration),
+          customer_name,
+          customer_phone: String(customer_phone).replace(/[\s-]/g, ''),
+          services: selectedServices.map((s: any) => s.title),
+          discount_applied: discount?.code || null,
+          amount: expectedAmount,
+          payment_status: 'PENDING_PAYMENT',
+          notification_status: 'none',
+          created_at: new Date().toISOString(),
+          customer_access_token: randomBytes(24).toString('hex')
+        };
+
+        db.bookings = db.bookings || [];
+        db.bookings.unshift(pendingBooking);
+
+        await saveDb(db);
+
+        const tcartApiKey =
+          db.salon_info?.tcart_api_key ||
+          process.env.TCART_API_KEY ||
+          '';
+
+        if (!tcartApiKey) {
+          db.bookings = (db.bookings || []).filter((b: any) => String(b.id) !== String(booking_id));
           await saveDb(db);
+          return NextResponse.json({ success: false, error: 'کلید API تیکارت تنظیم نشده است.' }, { status: 503 });
+        }
 
-          return NextResponse.json({
-            success: true,
-            invoice_id: tcartData.invoice_id,
-            tracking_code: tcartData.tracking_code,
-            unique_amount_toman: tcartData.unique_amount_toman,
-            card_number: tcartData.card_number_formatted,
-            card_holder: tcartData.card_holder,
-            bank_name: tcartData.bank_name
-          });
-        } else {
+        const baseUrl = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.onrender.com').replace(/\/$/, '');
+
+        try {
+          const tcartRes = await fetch(
+            'https://tcartt.com/api/v1/invoices',
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${tcartApiKey}`,
+                'Accept': 'application/json'
+              },
+              body: JSON.stringify({
+                amount_toman: Number(amount),
+                title: `رزرو نوبت سالن الف - ${barberName}`,
+                external_order_id: booking_id,
+                buyer_ref: customer_phone,
+                return_url: `${baseUrl}/?payment_status=success&booking_id=${booking_id}`,
+                callback_url: `${baseUrl}/api/payment`,
+                expires_minutes: 5
+              })
+            }
+          );
+
+          const tcartData = await tcartRes.json();
+
+          if (tcartRes.ok && tcartData?.payment_url && tcartData?.invoice_id) {
+            pendingBooking.tcart_invoice_id = String(tcartData.invoice_id);
+            pendingBooking.payment_url = String(tcartData.payment_url);
+            pendingBooking.ref_id = tcartData.tracking_code;
+
+            await saveDb(db);
+
+            return NextResponse.json({
+              success: true,
+              invoice_id: tcartData.invoice_id,
+              access_token: pendingBooking.customer_access_token,
+              tracking_code: tcartData.tracking_code,
+              unique_amount_toman: tcartData.unique_amount_toman,
+              card_number: tcartData.card_number_formatted,
+              card_holder: tcartData.card_holder,
+              bank_name: tcartData.bank_name
+            });
+          } else {
+            db.bookings = (db.bookings || []).filter((b: any) => String(b.id) !== String(booking_id));
+            await saveDb(db);
+            return NextResponse.json({
+              success: false,
+              error: tcartData.error || 'خطا در صدور فاکتور در تیکارت'
+            }, { status: 502 });
+          }
+        } catch (err: any) {
+          db.bookings = (db.bookings || []).filter((b: any) => String(b.id) !== String(booking_id));
+          await saveDb(db);
           return NextResponse.json({
             success: false,
-            error: tcartData.error || 'خطا در صدور فاکتور در تیکارت'
-          });
+            error: 'خطای شبکه در اتصال به تیکارت: ' + err.message
+          }, { status: 502 });
         }
-      } catch (err: any) {
-        return NextResponse.json({
-          success: false,
-          error: 'خطای شبکه در اتصال به تیکارت: ' + err.message
-        });
-      }
+      } finally { await releaseLock(); }
     }
 
     return NextResponse.json(

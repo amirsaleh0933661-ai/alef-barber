@@ -2,539 +2,360 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
+import { randomBytes } from 'crypto';
+import { createTcartInvoice, getTcartInvoice } from '@/lib/tcart';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
+const DB_KEY = 'alef_barber_db';
 const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
 let redisClient: Redis | null = null;
+const localSessions = new Map<string, any>();
+let localReservationBusy = false;
+type Obj = Record<string, any>;
+type Role = 'owner' | 'barber' | 'customer';
 
-function getRedis(): Redis | null {
-  if (!redisClient && redisUrl) {
-    redisClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, connectTimeout: 5000 });
-  }
+function redis(): Redis | null {
+  if (!redisClient && redisUrl) redisClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, connectTimeout: 5000, lazyConnect: true });
   return redisClient;
 }
-
-async function getDb(): Promise<any> {
-  const redis = getRedis();
-  if (redis) {
-    try {
-      const value = await redis.get('alef_barber_db');
-      if (value) return JSON.parse(value);
-    } catch (error) {
-      console.error('Bale webhook Redis read failed:', error);
-    }
+async function getDb(): Promise<Obj> {
+  const r = redis();
+  if (r) {
+    try { if (r.status === 'wait') await r.connect(); const raw = await r.get(DB_KEY); if (raw) return JSON.parse(raw); }
+    catch (e) { console.error('Bale DB read failed', e); throw new Error('اتصال به پایگاه داده برقرار نشد؛ عملیات متوقف شد تا اطلاعات اشتباه ذخیره نشود.'); }
   }
-  try {
-    if (fs.existsSync(dbPath)) return JSON.parse(fs.readFileSync(dbPath, 'utf8'));
-  } catch (error) {
-    console.error('Bale webhook file read failed:', error);
-  }
-  return { bookings: [], operators: [], services: [], salon_info: {} };
+  if (fs.existsSync(dbPath)) return JSON.parse(fs.readFileSync(dbPath, 'utf8'));
+  return { bookings: [], operators: [], services: [], portfolios: [], intervals: [], off_days: [], discounts: [], salon_info: {} };
 }
-
-async function saveDb(db: any): Promise<void> {
-  const redis = getRedis();
-  if (redis) {
-    await redis.set('alef_barber_db', JSON.stringify(db));
-    return;
+async function saveDb(db: Obj) {
+  const r = redis();
+  if (r) {
+    try { if (r.status === 'wait') await r.connect(); await r.set(DB_KEY, JSON.stringify(db)); return; }
+    catch (e) { console.error('Bale DB write failed', e); throw new Error('ذخیره در پایگاه داده انجام نشد.'); }
   }
   fs.writeFileSync(dbPath, JSON.stringify(db, null, 2), 'utf8');
 }
 
-
-// Conversation state is stored in Redis so a server restart does not lose a booking.
-async function getSession(chatId: string | number): Promise<any> {
-  const redis = getRedis();
-  if (!redis) return {};
-  try { return JSON.parse((await redis.get(`alef_bale_session:${chatId}`)) || '{}'); }
-  catch { return {}; }
-}
-async function setSession(chatId: string | number, value: any): Promise<void> {
-  const redis = getRedis();
-  if (redis) await redis.set(`alef_bale_session:${chatId}`, JSON.stringify(value), 'EX', 60 * 60 * 3);
-}
-async function clearSession(chatId: string | number): Promise<void> {
-  const redis = getRedis();
-  if (redis) await redis.del(`alef_bale_session:${chatId}`);
-}
-function faDays() {
-  const out: any[] = [];
-  const now = new Date();
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(now); d.setDate(now.getDate() + i);
-    const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(d);
-    const get = (t: string) => parts.find(x => x.type === t)?.value || '';
-    out.push({ date: `${get('year')}/${get('month')}/${get('day')}`, label: `${i === 0 ? 'امروز' : i === 1 ? 'فردا' : new Intl.DateTimeFormat('fa-IR-u-ca-persian',{weekday:'long'}).format(d)} ${get('day')}` });
+async function acquireReservationLock(): Promise<null | (() => Promise<void>)> {
+  const r = redis();
+  const key = 'alef_bale_reservation_lock';
+  const nonce = `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  if (r) {
+    if (r.status === 'wait') await r.connect();
+    const result = await r.set(key, nonce, 'PX', 60000, 'NX');
+    if (result !== 'OK') return null;
+    return async () => { try { await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, nonce); } catch (e) { console.error('Reservation lock release failed', e); } };
   }
+  if (localReservationBusy) return null;
+  localReservationBusy = true;
+  return async () => { localReservationBusy = false; };
+}
+
+async function getSession(id: string) {
+  const r = redis();
+  if (r) { try { if (r.status === 'wait') await r.connect(); return JSON.parse((await r.get(`alef_bale_session:${id}`)) || '{}'); } catch { throw new Error('ذخیره نشست انجام نشد؛ لطفاً دوباره تلاش کنید.'); } }
+  return localSessions.get(id) || {};
+}
+async function setSession(id: string, value: Obj) {
+  const r = redis();
+  if (r) { if (r.status === 'wait') await r.connect(); await r.set(`alef_bale_session:${id}`, JSON.stringify(value), 'EX', 60 * 60 * 3); }
+  else localSessions.set(id, value);
+}
+async function clearSession(id: string) {
+  const r = redis(); if (r) await r.del(`alef_bale_session:${id}`); else localSessions.delete(id);
+}
+function tokenFor(db: Obj) { return String(process.env.BALE_BOT_TOKEN || db?.salon_info?.bale_bot_token || '').trim(); }
+async function bale(token: string, method: string, payload: any) {
+  const res = await fetch(`https://tapi.bale.ai/bot${token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) throw new Error(data?.description || `خطای بله (${res.status})`);
+  return data;
+}
+async function send(token: string, chat: string | number, text: string, keyboard?: any) {
+  return bale(token, 'sendMessage', { chat_id: chat, text, ...(keyboard ? { reply_markup: keyboard } : {}) });
+}
+async function sendPhotoData(token: string, chat: string | number, dataUri: string, caption = '') {
+  const match = dataUri.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) return false;
+  const bytes = Buffer.from(match[2], 'base64');
+  if (bytes.length > 5 * 1024 * 1024) return false;
+  const form = new FormData(); form.set('chat_id', String(chat)); form.set('caption', caption);
+  form.set('photo', new Blob([bytes], { type: match[1] }), `portfolio.${match[1].split('/')[1]}`);
+  const res = await fetch(`https://tapi.bale.ai/bot${token}/sendPhoto`, { method: 'POST', body: form, signal: AbortSignal.timeout(20000) });
+  const result = await res.json().catch(() => ({})); return Boolean(res.ok && result?.ok);
+}
+function toman(n: any) { return `${Number(n || 0).toLocaleString('fa-IR')} تومان`; }
+function toMins(v: string) { const [h, m] = String(v || '0:0').split(':').map(Number); return h * 60 + m; }
+function toTime(v: number) { return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`; }
+function shamsiDays() {
+  const out: any[] = []; const now = new Date();
+  for (let i = 0; i < 10; i++) { const d = new Date(now); d.setDate(now.getDate() + i); const p = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d); const g = (t: string) => p.find(x => x.type === t)?.value || ''; out.push({ date: `${g('year')}/${g('month')}/${g('day')}`, label: `${i === 0 ? 'امروز' : i === 1 ? 'فردا' : new Intl.DateTimeFormat('fa-IR-u-ca-persian', { weekday: 'long' }).format(d)} ${g('day')}` }); }
   return out;
 }
-function toMins(value: string) { const [h,m] = String(value || '0:0').split(':').map(Number); return h*60+m; }
-function toTime(value: number) { return `${String(Math.floor(value/60)).padStart(2,'0')}:${String(value%60).padStart(2,'0')}`; }
-function customerBarbers(db: any) { return (db.operators || []).filter((x:any) => !['developer','owner','admin'].includes(x.role)); }
-function slotList(db:any, operatorId:number, date:string, duration:number) {
-  if ((db.off_days || []).some((x:any) => Number(x.operator_id)===operatorId && x.date===date)) return [];
-  const op = (db.operators || []).find((x:any)=>Number(x.id)===operatorId);
-  const today = faDays()[0]?.date === date;
-  const minAdvance = Number(op?.min_advance_hours || 0) * 60;
-  const now = new Date();
-  const timeParts = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Tehran',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
-  const nowMins = Number(timeParts.find((x:any)=>x.type==='hour')?.value||0)*60+Number(timeParts.find((x:any)=>x.type==='minute')?.value||0);
-  const intervals = (db.intervals || []).filter((x:any)=>Number(x.operator_id)===operatorId && x.date===date);
-  const bookings = (db.bookings || []).filter((x:any)=>Number(x.operator_id)===operatorId && x.date===date && !['CANCELLED','CANCELED'].includes(String(x.status || '').toUpperCase()));
-  const slots:string[]=[];
-  for (const interval of intervals) {
-    const start=toMins(interval.start_time), end=toMins(interval.end_time);
-    for(let t=start;t+duration<=end;t+=30) {
-      if (today && t <= nowMins+minAdvance) continue;
-      const conflict=bookings.some((b:any)=>t<toMins(b.end_time || toTime(toMins(b.start_time)+Number(b.duration||30))) && toMins(b.start_time)<t+duration);
-      if(!conflict && !slots.includes(toTime(t))) slots.push(toTime(t));
-    }
-  }
-  return slots.sort();
+function barberList(db: Obj) { return (db.operators || []).filter((x: Obj) => ['barber', 'operator'].includes(String(x.role || '').toLowerCase()) && String(x.username || '').toLowerCase() !== 'admin' && Number(x.id) !== 99); }
+function actorFor(db: Obj, senderId: string): { role: Role; operator?: Obj } {
+  if (String(process.env.BALE_OWNER_CHAT_ID || '').trim() === senderId && senderId) return { role: 'owner' };
+  const op = (db.operators || []).find((x: Obj) => String(x.bale_chat_id || '').trim() === senderId);
+  if (!op) return { role: 'customer' };
+  if (['developer', 'owner'].includes(String(op.role).toLowerCase()) || String(op.username || '').toLowerCase() === 'admin' || Number(op.id) === 99) return { role: 'owner', operator: op };
+  if (['barber', 'operator'].includes(String(op.role).toLowerCase())) return { role: 'barber', operator: op };
+  return { role: 'customer' };
 }
-async function sendBookingMenu(token:string, chatId:any, db:any) {
-  const barbers=customerBarbers(db);
-  if(!barbers.length) return sendMessage(token,chatId,'فعلاً آرایشگر فعالی برای رزرو وجود ندارد.');
-  return sendMessage(token,chatId,'💈 آرایشگر موردنظرت را انتخاب کن:',{inline_keyboard:barbers.map((x:any)=>[{text:x.name,callback_data:`book:barber:${x.id}`}]).concat([[{text:'لغو رزرو',callback_data:'book:cancel'}]])});
-}
-async function handleBookingCallback(token:string, chatId:any, db:any, data:string) {
-  const session=await getSession(chatId);
-  const p=data.split(':');
-  if(data==='book:cancel'){await clearSession(chatId);return sendMessage(token,chatId,'رزرو لغو شد.',menuFor('customer'));}
-  if(data==='book:start') return sendBookingMenu(token,chatId,db);
-  if(p[1]==='barber') {
-    const id=Number(p[2]); const barber=customerBarbers(db).find((x:any)=>Number(x.id)===id);
-    if(!barber) return sendMessage(token,chatId,'این آرایشگر در دسترس نیست. دوباره انتخاب کن.');
-    const services=(db.services||[]).filter((x:any)=>Number(x.operator_id)===id);
-    const works=(db.portfolios||[]).filter((x:any)=>Number(x.operator_id)===id);
-    const workText=works.length?'\n\n📸 نمونه‌کارها:\n'+works.map((x:any)=>`• ${x.title || 'نمونه‌کار'}`).join('\n'):'\n\nبرای این آرایشگر نمونه‌کاری ثبت نشده است.';
-    if(!services.length) return sendMessage(token,chatId,`آرایشگر ${barber.name} هنوز خدمتی ثبت نکرده است.`);
-    await setSession(chatId,{step:'services',operator_id:id,service_ids:[]});
-    const rows=services.map((x:any)=>[{text:`${x.title} | ${Number(x.price||0).toLocaleString('fa-IR')} تومان | ${x.duration||30} دقیقه`,callback_data:`book:svc:${x.id}`}]);
-    rows.push([{text:'تأیید خدمات انتخاب‌شده',callback_data:'book:services_done'}],[{text:'بازگشت',callback_data:'book:back'}]);
-    return sendMessage(token,chatId,`💈 ${barber.name}
-${workText}
-
-✂️ خدمات موردنظرت را انتخاب کن. می‌توانی چند خدمت را انتخاب کنی؛ بعد تأیید را بزن.`,{inline_keyboard:rows});
-  }
-  if(p[1]==='svc') {
-    if(session.step!=='services') return sendMessage(token,chatId,'ابتدا آرایشگر را انتخاب کن.');
-    const id=p.slice(2).join(':'); const svc=(db.services||[]).find((x:any)=>String(x.id)===id && Number(x.operator_id)===Number(session.operator_id));
-    if(!svc) return sendMessage(token,chatId,'این خدمت پیدا نشد.');
-    const ids=session.service_ids||[]; session.service_ids=ids.includes(id)?ids.filter((x:string)=>x!==id):[...ids,id]; await setSession(chatId,session);
-    const selected=(db.services||[]).filter((x:any)=>session.service_ids.includes(String(x.id)));
-    const duration=selected.reduce((a:number,x:any)=>a+Number(x.duration||30),0), price=selected.reduce((a:number,x:any)=>a+Number(x.price||0),0);
-    const all=(db.services||[]).filter((x:any)=>Number(x.operator_id)===Number(session.operator_id));
-    const rows=all.map((x:any)=>[{text:`${session.service_ids.includes(String(x.id))?'☑️':'▫️'} ${x.title} | ${Number(x.price||0).toLocaleString('fa-IR')} تومان | ${x.duration||30} دقیقه`,callback_data:`book:svc:${x.id}`}]);
-    rows.push([{text:'تأیید خدمات انتخاب‌شده',callback_data:'book:services_done'}],[{text:'لغو رزرو',callback_data:'book:cancel'}]);
-    return sendMessage(token,chatId,`انتخاب به‌روزرسانی شد.
-خدمات انتخابی: ${selected.map((x:any)=>x.title).join('، ')||'هیچ‌کدام'}
-زمان کل: ${duration} دقیقه
-مبلغ: ${toman(price)}
-
-برای افزودن یا حذف خدمات روی فهرست زیر بزن:`,{inline_keyboard:rows});
-  }
-  if(data==='book:services_done') {
-    const selected=(db.services||[]).filter((x:any)=> (session.service_ids||[]).includes(String(x.id)) && Number(x.operator_id)===Number(session.operator_id));
-    if(!selected.length) return sendMessage(token,chatId,'حداقل یک خدمت انتخاب کن.');
-    session.step='date'; session.duration=selected.reduce((a:number,x:any)=>a+Number(x.duration||30),0); session.amount=selected.reduce((a:number,x:any)=>a+Number(x.price||0),0); session.services=selected.map((x:any)=>x.title); await setSession(chatId,session);
-    return sendMessage(token,chatId,`خدمات: ${session.services.join('، ')}
-زمان موردنیاز: ${session.duration} دقیقه
-مبلغ: ${toman(session.amount)}
-
-حالا تاریخ را انتخاب کن:`,{inline_keyboard:faDays().map((x:any)=>[{text:x.label,callback_data:`book:date:${x.date}`}])});
-  }
-  if(p[1]==='date') {
-    if(session.step!=='date') return sendMessage(token,chatId,'ابتدا خدمات را انتخاب کن.');
-    const date=p.slice(2).join(':'); const valid=faDays().some((x:any)=>x.date===date);
-    if(!valid) return sendMessage(token,chatId,'تاریخ انتخابی معتبر نیست.');
-    const slots=slotList(db,Number(session.operator_id),date,Number(session.duration));
-    if(!slots.length) return sendMessage(token,chatId,'برای این روز ساعت آزادی با مدت‌زمان خدمات انتخابی وجود ندارد. تاریخ دیگری انتخاب کن.',{inline_keyboard:faDays().map((x:any)=>[{text:x.label,callback_data:`book:date:${x.date}`}])});
-    session.date=date; session.step='time'; await setSession(chatId,session);
-    const rows:any[]=[]; for(let i=0;i<slots.length;i+=3) rows.push(slots.slice(i,i+3).map((t:string)=>({text:t,callback_data:`book:time:${t}`})));
-    return sendMessage(token,chatId,`📆 ${date}
-⏰ ساعت آزاد را انتخاب کن:`,{inline_keyboard:rows});
-  }
-  if(p[1]==='time') {
-    if(session.step!=='time') return sendMessage(token,chatId,'ابتدا تاریخ را انتخاب کن.');
-    const time=p.slice(2).join(':'); const slots=slotList(db,Number(session.operator_id),session.date,Number(session.duration));
-    if(!slots.includes(time)) return sendMessage(token,chatId,'این ساعت دیگر آزاد نیست. لطفاً ساعت دیگری انتخاب کن.');
-    session.start_time=time; session.step='name'; await setSession(chatId,session);
-    return sendMessage(token,chatId,'نام و نام خانوادگی خود را ارسال کن:');
-  }
-  return sendMessage(token,chatId,'مرحله رزرو شناخته نشد. /book را دوباره بزن.');
-}
-
-function getToken(): string {
-  return String(process.env.BALE_BOT_TOKEN || '').trim();
-}
-
-async function baleRequest(token: string, method: string, payload: Record<string, unknown>) {
-  if (!token) throw new Error('توکن ربات بله تنظیم نشده است.');
-  const response = await fetch(`https://tapi.bale.ai/bot${token}/${method}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(12000)
-  });
-  const result: any = await response.json().catch(() => ({}));
-  if (!response.ok || result.ok === false) {
-    throw new Error(result.description || `Bale API error (${response.status})`);
-  }
-  return result;
-}
-
-async function sendMessage(token: string, chatId: string | number, text: string, keyboard?: any) {
-  return baleRequest(token, 'sendMessage', {
-    chat_id: chatId,
-    text,
-    ...(keyboard ? { reply_markup: keyboard } : {})
-  });
-}
-
-async function answerCallback(token: string, callbackId: string, text = '') {
-  try {
-    await baleRequest(token, 'answerCallbackQuery', { callback_query_id: callbackId, text });
-  } catch (error) {
-    console.error('Bale callback acknowledgement failed:', error);
-  }
-}
-
-function roleOf(operator: any): 'owner' | 'admin' | 'operator' | 'customer' {
-  if (!operator) return 'customer';
-  if (operator.role === 'developer' || operator.role === 'owner') return 'owner';
-  if (operator.role === 'admin') return 'admin';
-  return 'operator';
-}
-
-function menuFor(role: string) {
-  if (role === 'owner') {
-    return { inline_keyboard: [
-      [{ text: '📊 آمار کل سالن', callback_data: 'stats' }, { text: '📅 نوبت‌ها', callback_data: 'bookings' }],
-      [{ text: '👥 پرسنل', callback_data: 'operators' }, { text: '⚙️ وضعیت سیستم', callback_data: 'system' }],
-      [{ text: '🧾 خدمات و قیمت‌ها', callback_data: 'services' }, { text: '❔ راهنما', callback_data: 'help' }]
-    ] };
-  }
-  if (role === 'admin') {
-    return { inline_keyboard: [
-      [{ text: '📊 آمار سالن', callback_data: 'stats' }, { text: '📅 نوبت‌ها', callback_data: 'bookings' }],
-      [{ text: '👥 پرسنل', callback_data: 'operators' }, { text: '🧾 خدمات', callback_data: 'services' }],
-      [{ text: '❔ راهنما', callback_data: 'help' }]
-    ] };
-  }
-  if (role === 'operator') {
-    return { inline_keyboard: [
-      [{ text: '📅 نوبت‌های من', callback_data: 'my_bookings' }],
-      [{ text: '📊 عملکرد من', callback_data: 'my_stats' }, { text: '🧾 خدمات من', callback_data: 'my_services' }],
-      [{ text: '🖼 نمونه‌کارها', callback_data: 'my_portfolio' }, { text: '🕒 شیفت‌ها', callback_data: 'my_shifts' }],
-      [{ text: '🎟 تخفیف‌های من', callback_data: 'my_discounts' }],
-      [{ text: '❔ راهنما', callback_data: 'help' }]
-    ] };
-  }
+function keyboard(role: Role) {
+  const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.onrender.com').replace(/\/$/, '');
+  if (role === 'owner') return { inline_keyboard: [
+    [{ text: '📊 آمار کل سالن', callback_data: 'owner:stats' }, { text: '📅 همه نوبت‌ها', callback_data: 'owner:bookings' }],
+    [{ text: '👥 مدیریت آرایشگران', callback_data: 'owner:staff' }, { text: '✂️ خدمات سالن', callback_data: 'owner:services' }],
+    [{ text: '🏢 اطلاعات سالن', callback_data: 'owner:info' }, { text: '⚙️ وضعیت سیستم', callback_data: 'owner:system' }],
+    [{ text: '🌐 پنل سایت', url: `${site}/operator` }, { text: '❔ راهنما', callback_data: 'help' }]
+  ] };
+  if (role === 'barber') return { inline_keyboard: [
+    [{ text: '📅 نوبت‌های من', callback_data: 'barber:bookings' }, { text: '📊 عملکرد من', callback_data: 'barber:stats' }],
+    [{ text: '✂️ خدمات من', callback_data: 'barber:services' }, { text: '🕒 شیفت‌ها', callback_data: 'barber:shifts' }],
+    [{ text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }, { text: '🎟 تخفیف‌ها', callback_data: 'barber:discounts' }],
+    [{ text: '👤 پروفایل من', callback_data: 'barber:profile' }, { text: '🌐 پنل سایت', url: `${site}/operator` }],
+    [{ text: '❔ راهنما', callback_data: 'help' }]
+  ] };
   return { inline_keyboard: [
-    [{ text: '📅 رزرو نوبت', callback_data: 'book:start' }],
-    [{ text: '🧾 مشاهده خدمات و قیمت‌ها', callback_data: 'services' }],
-    [{ text: '💈 مشاهده آرایشگران', callback_data: 'barbers' }],
-    [{ text: '❔ راهنما', callback_data: 'customer_help' }]
+    [{ text: '📅 رزرو نوبت', callback_data: 'book:start' }, { text: '📋 نوبت‌های من', callback_data: 'customer:bookings' }],
+    [{ text: '✂️ خدمات و قیمت‌ها', callback_data: 'public:services' }, { text: '💈 آرایشگران', callback_data: 'public:barbers' }],
+    [{ text: '🔎 پیگیری نوبت', callback_data: 'customer:track' }, { text: '☎️ ارتباط با سالن', callback_data: 'public:contact' }],
+    [{ text: '🌐 رزرو از سایت', url: site }, { text: '❔ راهنما', callback_data: 'help' }]
   ] };
 }
-
-function toman(value: unknown) {
-  return `${Number(value || 0).toLocaleString('fa-IR')} تومان`;
+function menuText(role: Role, op?: Obj) {
+  return `✦ A L E F   B A R B E R ✦\nسالن پیرایش الف\n━━━━━━━━━━━━━━━━━━\n${role === 'owner' ? '👑 پنل مدیر کل' : role === 'barber' ? `💈 پنل اختصاصی ${op?.name || 'آرایشگر'}` : 'به سامانه رزرو و خدمات سالن خوش آمدید'}\n\n${role === 'customer' ? 'برای رزرو نوبت یا مشاهده خدمات یکی از گزینه‌ها را انتخاب کنید.' : 'دسترسی‌های مجاز حساب شما در منوی زیر فعال است.'}`;
 }
-
-function paidBookings(db: any) {
-  return (db.bookings || []).filter((booking: any) => booking.payment_status === 'PAID');
+function slotList(db: Obj, opId: number, date: string, duration: number) {
+  if ((db.off_days || []).some((x: Obj) => Number(x.operator_id) === opId && x.date === date)) return [];
+  const op = (db.operators || []).find((x: Obj) => Number(x.id) === opId);
+  const today = shamsiDays()[0]?.date === date;
+  const now = new Date(); const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(now);
+  const nowMins = Number(parts.find(x => x.type === 'hour')?.value || 0) * 60 + Number(parts.find(x => x.type === 'minute')?.value || 0);
+  const advance = Number(op?.min_advance_hours || 0) * 60;
+  const intervals = (db.intervals || []).filter((x: Obj) => Number(x.operator_id) === opId && x.date === date);
+  const bookings = (db.bookings || []).filter((x: Obj) => { const created = new Date(x.created_at || 0).getTime(); const expiredPending = String(x.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000; return Number(x.operator_id) === opId && x.date === date && !expiredPending && !['CANCELLED', 'CANCELED'].includes(String(x.status || '').toUpperCase()); });
+  const slots = new Set<string>();
+  for (const it of intervals) for (let t = toMins(it.start_time); t + duration <= toMins(it.end_time); t += 30) {
+    if (today && t <= nowMins + advance) continue;
+    const end = t + duration;
+    const conflict = bookings.some((b: Obj) => t < toMins(b.end_time || toTime(toMins(b.start_time) + Number(b.duration || 30))) && toMins(b.start_time) < end);
+    if (!conflict) slots.add(toTime(t));
+  }
+  return [...slots].sort();
 }
-
-function statsText(db: any, operatorId?: number) {
-  const bookings = paidBookings(db).filter((booking: any) =>
-    operatorId === undefined || Number(booking.operator_id) === operatorId
-  );
-  const revenue = bookings.reduce((sum: number, booking: any) => sum + Number(booking.amount || 0), 0);
-  return `📊 ${operatorId === undefined ? 'گزارش سالن' : 'گزارش عملکرد شما'}\n\n` +
-    `✅ نوبت‌های پرداخت‌شده: ${bookings.length.toLocaleString('fa-IR')}\n` +
-    `💰 مجموع پرداخت ثبت‌شده: ${toman(revenue)}\n` +
-    `🗓 آخرین به‌روزرسانی: ${new Date().toLocaleString('fa-IR')}`;
+async function showBarberMenu(token: string, chat: string, db: Obj) {
+  const people = barberList(db);
+  if (!people.length) return send(token, chat, 'فعلاً آرایشگر فعالی ثبت نشده است.');
+  return send(token, chat, '💈 آرایشگر موردنظرت را انتخاب کن:', { inline_keyboard: people.map((x: Obj) => [{ text: x.name, callback_data: `book:barber:${x.id}` }]).concat([[{ text: 'لغو', callback_data: 'book:cancel' }]]) });
 }
-
-function bookingsText(db: any, operatorId?: number) {
-  const bookings = paidBookings(db)
-    .filter((booking: any) => operatorId === undefined || Number(booking.operator_id) === operatorId)
-    .slice()
-    .sort((a: any, b: any) => String(b.created_at || b.date || '').localeCompare(String(a.created_at || a.date || '')))
-    .slice(0, 10);
-  if (!bookings.length) return 'در حال حاضر نوبت پرداخت‌شده‌ای برای نمایش وجود ندارد.';
-  return `📅 ${operatorId === undefined ? 'آخرین نوبت‌های سالن' : 'آخرین نوبت‌های شما'}\n\n` + bookings.map((b: any, index: number) => {
-    const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(b.operator_id));
-    return `${index + 1}) ${b.customer_name || 'مشتری'}\n` +
-      `💈 ${operator?.name || b.operator_name || 'آرایشگر'}\n` +
-      `📆 ${b.date || '-'} | ⏰ ${b.start_time || '-'}\n` +
-      `✂️ ${(b.services || []).join('، ') || '-'}\n` +
-      `💰 ${toman(b.amount)} | کد: ${b.ref_id || b.id || '-'}`;
-  }).join('\n\n');
-}
-
-function servicesText(db: any, operatorId?: number) {
-  const services = (db.services || []).filter((service: any) =>
-    operatorId === undefined || Number(service.operator_id) === operatorId
-  );
-  if (!services.length) return 'هنوز خدمتی ثبت نشده است.';
-  return '🧾 فهرست خدمات\n\n' + services.map((service: any, index: number) => {
-    const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(service.operator_id));
-    return `${index + 1}) ${service.title}\n💈 ${operator?.name || 'آرایشگر'} | ⏱ ${service.duration || '-'} دقیقه\n💰 ${toman(service.price)}`;
-  }).join('\n\n');
-}
-
-async function handleAction(db: any, token: string, chatId: string | number, role: string, operator: any, action: string) {
-  const isManager = role === 'owner' || role === 'admin';
-  switch (action) {
-    case 'menu':
-      return sendMessage(token, chatId, 'منوی اصلی ربات سالن الف:', menuFor(role));
-    case 'stats':
-      if (!isManager) return sendMessage(token, chatId, '⛔ دسترسی به گزارش کل سالن ندارید.');
-      return sendMessage(token, chatId, statsText(db));
-    case 'bookings':
-      if (!isManager) return sendMessage(token, chatId, '⛔ دسترسی به نوبت‌های سایر پرسنل ندارید.');
-      return sendMessage(token, chatId, bookingsText(db));
-    case 'my_bookings':
-      if (role !== 'operator' || !operator) return sendMessage(token, chatId, 'این بخش مخصوص اپراتورهاست.');
-      return sendMessage(token, chatId, bookingsText(db, Number(operator.id)));
-    case 'my_stats':
-      if (role !== 'operator' || !operator) return sendMessage(token, chatId, 'این بخش مخصوص اپراتورهاست.');
-      return sendMessage(token, chatId, statsText(db, Number(operator.id)));
-    case 'operators': {
-      if (!isManager) return sendMessage(token, chatId, '⛔ دسترسی به فهرست پرسنل ندارید.');
-      const people = (db.operators || []).filter((item: any) => item.role !== 'developer' && item.role !== 'owner');
-      const body = people.length ? people.map((item: any, index: number) =>
-        `${index + 1}) ${item.name}\nشناسه: ${item.username || item.id}\nنقش: ${item.role === 'admin' ? 'ادمین' : 'اپراتور'}\nوضعیت اتصال بله: ${item.bale_chat_id ? 'متصل' : 'متصل نشده'}`
-      ).join('\n\n') : 'پرسنلی ثبت نشده است.';
-      return sendMessage(token, chatId, `👥 فهرست پرسنل\n\n${body}`);
-    }
-    case 'services':
-      return sendMessage(token, chatId, servicesText(db));
-    case 'my_services':
-      if (role !== 'operator' || !operator) return sendMessage(token, chatId, 'این بخش مخصوص اپراتورهاست.');
-      return sendMessage(token, chatId, servicesText(db, Number(operator.id)));
-    case 'barbers': {
-      const people = (db.operators || []).filter((item: any) => item.role !== 'developer' && item.role !== 'owner' && item.role !== 'admin');
-      return sendMessage(token, chatId, people.length ? '💈 آرایشگران سالن\n\n' + people.map((item: any) => `• ${item.name}`).join('\n') : 'آرایشگری ثبت نشده است.');
-    }
-    case 'my_portfolio': {
-      if(role!=='operator' || !operator) return sendMessage(token,chatId,'این بخش مخصوص اپراتورهاست.');
-      const items=(db.portfolios||[]).filter((x:any)=>Number(x.operator_id)===Number(operator.id));
-      return sendMessage(token,chatId,items.length?'🖼 نمونه‌کارهای شما:\n'+items.map((x:any)=>`• ${x.title||'بدون عنوان'} | شناسه: ${x.id}`).join('\n'):'هنوز نمونه‌کاری ثبت نکرده‌اید. افزودن تصویر از طریق پنل سایت انجام می‌شود.');
-    }
-    case 'my_shifts': {
-      if(role!=='operator' || !operator) return sendMessage(token,chatId,'این بخش مخصوص اپراتورهاست.');
-      const items=(db.intervals||[]).filter((x:any)=>Number(x.operator_id)===Number(operator.id));
-      return sendMessage(token,chatId,items.length?'🕒 شیفت‌های شما:\n'+items.map((x:any)=>`${x.date}: ${x.start_time} تا ${x.end_time}`).join('\n'):'شیفتی ثبت نشده است.');
-    }
-    case 'my_discounts': {
-      if(role!=='operator' || !operator) return sendMessage(token,chatId,'این بخش مخصوص اپراتورهاست.');
-      const items=(db.discounts||[]).filter((x:any)=>Number(x.operator_id)===Number(operator.id));
-      return sendMessage(token,chatId,items.length?'🎟 تخفیف‌های شما:\n'+items.map((x:any)=>`${x.code} | ${x.type==='fixed'?'مبلغ ثابت':'درصدی'} ${x.value} | ${x.active===false?'غیرفعال':'فعال'}`).join('\n'):'تخفیفی ثبت نشده است.');
-    }
-    case 'system':
-      if (role !== 'owner') return sendMessage(token, chatId, '⛔ این بخش فقط در دسترس مدیر کل است.');
-      return sendMessage(token, chatId,
-        `⚙️ وضعیت اتصال\n\nذخیره‌سازی: ${redisUrl ? 'Redis تنظیم شده' : 'فایل محلی'}\nتوکن ربات: ${token ? 'تنظیم شده' : 'تنظیم نشده'}\nتعداد پرسنل: ${(db.operators || []).length}\nتعداد خدمات: ${(db.services || []).length}`
-      );
-    case 'help':
-      return sendMessage(token, chatId, 'راهنما: /menu منو | /book رزرو مشتری | /myservices خدمات اپراتور | /addservice عنوان|مدت‌زمان|قیمت | /addshift تاریخ|شروع|پایان | /offday تاریخ | /myshifts شیفت‌ها. برای بازگشت /menu را بفرستید.');
-    case 'customer_help':
-      return sendMessage(token, chatId, 'برای شروع، خدمات و آرایشگران را از منوی ربات ببینید. رزرو و پرداخت آنلاین مشتری در مرحله بعد به ربات اضافه می‌شود.');
-    default:
-      return sendMessage(token, chatId, 'این درخواست شناخته نشد. دستور /menu را بفرستید.', menuFor(role));
+async function showPortfolio(token: string, chat: string, db: Obj, opId: number) {
+  const works = (db.portfolios || []).filter((x: Obj) => Number(x.operator_id) === opId);
+  if (!works.length) return send(token, chat, 'برای این آرایشگر هنوز نمونه‌کاری ثبت نشده است.');
+  for (const work of works.slice(0, 5)) {
+    const ok = work.image ? await sendPhotoData(token, chat, String(work.image), `📸 ${work.title || 'نمونه‌کار'}`) : false;
+    if (!ok) await send(token, chat, `📸 ${work.title || 'نمونه‌کار'}\nتصویر در سایت قابل مشاهده است.`);
   }
 }
-
-export async function GET() {
-  return NextResponse.json({ ok: true, service: 'alef-bale-webhook' });
+async function bookingCallback(token: string, chat: string, sender: string, db: Obj, data: string) {
+  const s = await getSession(chat); const p = data.split(':');
+  if (data === 'book:cancel') { await clearSession(chat); return send(token, chat, 'فرآیند رزرو لغو شد.', keyboard('customer')); }
+  if (data === 'book:nodiscount') { if (s.step !== 'discount') return send(token, chat, 'ابتدا خدمات را انتخاب کن.'); s.discount_code = null; s.amount = s.subtotal; s.step = 'date'; await setSession(chat, s); return send(token, chat, 'تاریخ موردنظر را انتخاب کن:', { inline_keyboard: shamsiDays().map(x => [{ text: x.label, callback_data: `book:date:${x.date}` }]) }); }
+  if (data === 'book:start') return showBarberMenu(token, chat, db);
+  if (p[1] === 'barber') {
+    const id = Number(p[2]); const op = barberList(db).find((x: Obj) => Number(x.id) === id);
+    if (!op) return send(token, chat, 'این آرایشگر در دسترس نیست.');
+    const services = (db.services || []).filter((x: Obj) => Number(x.operator_id) === id);
+    if (!services.length) return send(token, chat, 'برای این آرایشگر هنوز خدمتی ثبت نشده است.');
+    await setSession(chat, { step: 'services', operator_id: id, service_ids: [], customer_chat_id: sender });
+    const rows = services.map((x: Obj) => [{ text: `${x.title} | ${toman(x.price)} | ${x.duration || 30} دقیقه`, callback_data: `book:svc:${x.id}` }]);
+    rows.push([{ text: '📸 دیدن نمونه‌کارها', callback_data: `book:works:${id}` }], [{ text: 'تأیید خدمات انتخابی', callback_data: 'book:services_done' }], [{ text: 'بازگشت', callback_data: 'book:start' }]);
+    await send(token, chat, `💈 ${op.name}\nخدمات موردنظرت را انتخاب کن؛ امکان انتخاب چند خدمت وجود دارد.`, { inline_keyboard: rows });
+    return showPortfolio(token, chat, db, id);
+  }
+  if (p[1] === 'works') return showPortfolio(token, chat, db, Number(p[2]));
+  if (p[1] === 'svc') {
+    if (s.step !== 'services') return send(token, chat, 'ابتدا آرایشگر را انتخاب کن.');
+    const id = p.slice(2).join(':'); const svc = (db.services || []).find((x: Obj) => String(x.id) === id && Number(x.operator_id) === Number(s.operator_id));
+    if (!svc) return send(token, chat, 'این خدمت پیدا نشد.');
+    const ids = s.service_ids || []; s.service_ids = ids.includes(id) ? ids.filter((x: string) => x !== id) : [...ids, id]; await setSession(chat, s);
+    const selected = (db.services || []).filter((x: Obj) => s.service_ids.includes(String(x.id)) && Number(x.operator_id) === Number(s.operator_id));
+    const rows = (db.services || []).filter((x: Obj) => Number(x.operator_id) === Number(s.operator_id)).map((x: Obj) => [{ text: `${s.service_ids.includes(String(x.id)) ? '☑️' : '▫️'} ${x.title} | ${toman(x.price)}`, callback_data: `book:svc:${x.id}` }]);
+    rows.push([{ text: 'تأیید خدمات', callback_data: 'book:services_done' }], [{ text: 'لغو', callback_data: 'book:cancel' }]);
+    return send(token, chat, `انتخاب: ${selected.map((x: Obj) => x.title).join('، ') || 'هیچ‌کدام'}\nزمان: ${selected.reduce((a: number, x: Obj) => a + Number(x.duration || 30), 0)} دقیقه\nمبلغ: ${toman(selected.reduce((a: number, x: Obj) => a + Number(x.price || 0), 0))}`, { inline_keyboard: rows });
+  }
+  if (data === 'book:services_done') {
+    const selected = (db.services || []).filter((x: Obj) => (s.service_ids || []).includes(String(x.id)) && Number(x.operator_id) === Number(s.operator_id));
+    if (!selected.length) return send(token, chat, 'حداقل یک خدمت انتخاب کن.');
+    s.duration = selected.reduce((a: number, x: Obj) => a + Number(x.duration || 30), 0); s.subtotal = selected.reduce((a: number, x: Obj) => a + Number(x.price || 0), 0); s.services = selected.map((x: Obj) => x.title); s.step = 'discount'; await setSession(chat, s);
+    return send(token, chat, `خدمات: ${s.services.join('، ')}\nزمان کل: ${s.duration} دقیقه\nمبلغ پایه: ${toman(s.subtotal)}\n\nاگر کد تخفیف داری، آن را ارسال کن؛ در غیر این صورت «بدون تخفیف» را بفرست.`, { inline_keyboard: [[{ text: 'بدون تخفیف', callback_data: 'book:nodiscount' }], [{ text: 'لغو رزرو', callback_data: 'book:cancel' }]] });
+  }
+  if (p[1] === 'date') {
+    if (s.step !== 'date') return send(token, chat, 'ابتدا خدمات را انتخاب کن.');
+    const date = p.slice(2).join(':'); if (!shamsiDays().some(x => x.date === date)) return send(token, chat, 'تاریخ معتبر نیست.');
+    const slots = slotList(db, Number(s.operator_id), date, Number(s.duration));
+    if (!slots.length) return send(token, chat, 'برای این روز ساعت آزادی وجود ندارد؛ تاریخ دیگری انتخاب کن.', { inline_keyboard: shamsiDays().map(x => [{ text: x.label, callback_data: `book:date:${x.date}` }]) });
+    s.date = date; s.step = 'time'; await setSession(chat, s);
+    const rows: any[] = []; for (let i = 0; i < slots.length; i += 3) rows.push(slots.slice(i, i + 3).map(t => ({ text: t, callback_data: `book:time:${t}` })));
+    return send(token, chat, `📆 ${date}\n⏰ ساعت آزاد را انتخاب کن:`, { inline_keyboard: rows });
+  }
+  if (p[1] === 'time') {
+    if (s.step !== 'time') return send(token, chat, 'ابتدا تاریخ را انتخاب کن.');
+    const time = p.slice(2).join(':'); if (!slotList(db, Number(s.operator_id), s.date, Number(s.duration)).includes(time)) return send(token, chat, 'این ساعت دیگر آزاد نیست؛ تاریخ یا ساعت دیگری انتخاب کن.');
+    s.start_time = time; s.step = 'name'; await setSession(chat, s); return send(token, chat, 'نام و نام خانوادگی خود را ارسال کن:');
+  }
+  return send(token, chat, 'مرحله رزرو شناخته نشد. /book را دوباره بزن.');
+}
+function paid(b: Obj) { return String(b.payment_status || '').toUpperCase() === 'PAID'; }
+function bookingText(b: Obj, db: Obj) { const op = (db.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id)); return `👤 ${b.customer_name || 'مشتری'}\n📞 ${b.customer_phone || '-'}\n💈 ${op?.name || b.operator_name || '-'}\n📆 ${b.date || '-'} | ⏰ ${b.start_time || '-'} تا ${b.end_time || '-'}\n✂️ ${(b.services || []).join('، ') || '-'}\n💰 ${toman(b.amount)}\n${paid(b) ? '✅ پرداخت‌شده' : '🕓 در انتظار پرداخت'}\n🔖 کد: ${b.ref_id || b.id}`; }
+async function action(token: string, chat: string, sender: string, db: Obj, role: Role, op: Obj | undefined, data: string) {
+  const ownId = Number(op?.id); const isOwner = role === 'owner';
+  if (data === 'menu') return send(token, chat, menuText(role, op), keyboard(role));
+  if (data === 'help') return send(token, chat, role === 'owner' ? 'راهنمای مدیر: /addbarber نام|نام‌کاربری|موبایل ، /delbarber username ، /setrole username barber ، /setinfo phone|address|instagram|map|welcome ، /resetbookings CONFIRM' : role === 'barber' ? 'راهنمای آرایشگر:\n/addservice عنوان|مدت‌زمان|قیمت\n/editservice شناسه|عنوان|مدت|قیمت\n/delservice شناسه\n/addshift تاریخ|شروع|پایان\n/delshift شناسه\n/offday تاریخ\n/deloffday تاریخ\n/adddiscount کد|percent یا fixed|مقدار\n/deldiscount کد\n/addwork عنوان (سپس تصویر را ارسال کن)\n/delwork شناسه\n/setprofile تلفن|اینستاگرام\n/changepassword رمزفعلی|رمزجدید\n/setadvance تعداد-ساعت' : 'راهنما: /book رزرو، /mybookings نوبت‌های من، /status کد پیگیری، /cancel کد پیگیری. برای بازگشت /menu را بفرست.');
+  if (data === 'public:services') { const rows = (db.services || []).map((s: Obj) => { const b = (db.operators || []).find((x: Obj) => Number(x.id) === Number(s.operator_id)); return `• ${s.title} — ${toman(s.price)} / ${s.duration || 30} دقیقه (${b?.name || 'آرایشگر'})`; }); return send(token, chat, rows.length ? `✂️ خدمات و تعرفه‌ها\n\n${rows.join('\n')}` : 'خدمتی ثبت نشده است.', keyboard(role)); }
+  if (data === 'public:barbers') { const rows = barberList(db); return send(token, chat, rows.length ? `💈 آرایشگران\n\n${rows.map((x: Obj) => `• ${x.name}`).join('\n')}` : 'آرایشگری ثبت نشده است.', keyboard(role)); }
+  if (data === 'public:contact') { const i = db.salon_info || {}; return send(token, chat, `☎️ ارتباط با سالن\nتلفن: ${i.phone || '-'}\nآدرس: ${i.address || '-'}\nاینستاگرام: ${i.instagram || '-'}\nنقشه: ${i.map_url || '-'}\n\n📌 قوانین مراجعه\n${i.arrival_rule || ''}\n${i.cancellation_rule || ''}`); }
+  if (data === 'customer:track') { await setSession(chat, { step: 'track' }); return send(token, chat, 'کد پیگیری نوبت را ارسال کن:'); }
+  if (data === 'customer:bookings') { const list = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender).slice(0, 10); return send(token, chat, list.length ? `📋 نوبت‌های ثبت‌شده با همین حساب بله:\n\n${list.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی به حساب بله شما متصل نیست. برای نوبت‌های قبلی از کد پیگیری /status استفاده کن.', keyboard(role)); }
+  if (data.startsWith('owner:')) {
+    if (!isOwner) return send(token, chat, '⛔ این بخش فقط برای مدیر کل است.');
+    const part = data.split(':')[1];
+    if (part === 'stats') { const all = db.bookings || []; const paidRows = all.filter(paid); const revenue = paidRows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0); return send(token, chat, `📊 گزارش کل سالن\n\n👥 آرایشگران: ${barberList(db).length}\n📅 کل نوبت‌ها: ${all.length}\n✅ پرداخت‌شده: ${paidRows.length}\n🕓 در انتظار پرداخت: ${all.length - paidRows.length}\n💰 مجموع پرداخت موفق: ${toman(revenue)}`, keyboard(role)); }
+    if (part === 'bookings') { const all = (db.bookings || []).slice().sort((a: Obj, b: Obj) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 15); return send(token, chat, all.length ? `📅 آخرین نوبت‌ها\n\n${all.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی ثبت نشده است.', keyboard(role)); }
+    if (part === 'staff') { const rows = barberList(db); return send(token, chat, rows.length ? `👥 آرایشگران\n\n${rows.map((x: Obj) => `${x.name} | ${x.username || x.id} | بله: ${x.bale_chat_id || 'وصل نیست'}`).join('\n')}` : 'آرایشگری ثبت نشده است.', keyboard(role)); }
+    if (part === 'services') return send(token, chat, (db.services || []).map((s: Obj) => `${s.title} | ${toman(s.price)} | آرایشگر: ${(db.operators || []).find((x: Obj) => Number(x.id) === Number(s.operator_id))?.name || '-'}`).join('\n') || 'خدمتی ثبت نشده است.', keyboard(role));
+    if (part === 'info') { const i = db.salon_info || {}; return send(token, chat, `🏢 اطلاعات سالن\nنام: ${i.name || 'سالن پیرایش الف'}\nتلفن: ${i.phone || '-'}\nآدرس: ${i.address || '-'}\nاینستاگرام: ${i.instagram || '-'}\nنقشه: ${i.map_url || '-'}\n\nبرای ویرایش: /setinfo phone|address|instagram|map|welcome`); }
+    if (part === 'system') return send(token, chat, `⚙️ وضعیت سیستم\nRedis: ${redisUrl ? 'تنظیم شده' : 'تنظیم نشده (نشست‌ها فقط موقت‌اند)'}\nتوکن بله: ${token ? 'فعال' : 'تنظیم نشده'}\nپرسنل: ${(db.operators || []).length}\nخدمات: ${(db.services || []).length}\nنمونه‌کار: ${(db.portfolios || []).length}\nنوبت: ${(db.bookings || []).length}`, keyboard(role));
+  }
+  if (data.startsWith('barber:')) {
+    if (role !== 'barber' || !op) return send(token, chat, '⛔ این بخش مخصوص آرایشگر متصل‌شده است.');
+    const part = data.split(':')[1];
+    if (part === 'bookings') { const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId).slice(0, 15); return send(token, chat, list.length ? `📅 نوبت‌های شما\n\n${list.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی برای شما ثبت نشده است.', keyboard(role)); }
+    if (part === 'stats') { const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId); const paidRows = list.filter(paid); return send(token, chat, `📊 عملکرد شما\nنوبت‌ها: ${list.length}\nپرداخت‌شده: ${paidRows.length}\nدر انتظار: ${list.length - paidRows.length}\nدرآمد پرداخت‌شده: ${toman(paidRows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0))}`, keyboard(role)); }
+    if (part === 'services') { const rows = (db.services || []).filter((x: Obj) => Number(x.operator_id) === ownId); return send(token, chat, rows.length ? `✂️ خدمات شما\n\n${rows.map((x: Obj) => `${x.id} | ${x.title} | ${x.duration} دقیقه | ${toman(x.price)}`).join('\n')}` : 'خدمتی ثبت نشده است.', keyboard(role)); }
+    if (part === 'shifts') { const rows = (db.intervals || []).filter((x: Obj) => Number(x.operator_id) === ownId); const days = (db.off_days || []).filter((x: Obj) => Number(x.operator_id) === ownId); return send(token, chat, `🕒 شیفت‌ها\n${rows.map((x: Obj) => `${x.id}: ${x.date} ${x.start_time}-${x.end_time}`).join('\n') || 'شیفتی ثبت نشده'}\n\n⛔ روزهای تعطیل\n${days.map((x: Obj) => x.date).join('\n') || 'تعطیلی ثبت نشده'}`, keyboard(role)); }
+    if (part === 'portfolio') { const rows = (db.portfolios || []).filter((x: Obj) => Number(x.operator_id) === ownId); return send(token, chat, rows.length ? `🖼 نمونه‌کارها\n${rows.map((x: Obj) => `${x.id} | ${x.title}`).join('\n')}\n\nبرای افزودن: /addwork عنوان (سپس عکس را بفرست)\nبرای حذف: /delwork شناسه` : 'نمونه‌کاری ثبت نشده. برای افزودن: /addwork عنوان و سپس ارسال عکس.'); }
+    if (part === 'discounts') { const rows = (db.discounts || []).filter((x: Obj) => Number(x.operator_id) === ownId); return send(token, chat, rows.length ? rows.map((x: Obj) => `${x.code} | ${x.type} ${x.value} | ${x.active === false ? 'غیرفعال' : 'فعال'}`).join('\n') : 'تخفیفی ثبت نشده است.'); }
+    if (part === 'profile') return send(token, chat, `👤 ${op.name}\nتلفن: ${op.phone || '-'}\nاینستاگرام: ${op.instagram || '-'}\nحداقل زمان رزرو: ${op.min_advance_hours || 0} ساعت\nشناسه بله متصل: ${op.bale_chat_id || '-'}`);
+  }
+  if (data.startsWith('pay:check:')) return checkPayment(token, chat, sender, role, op, data.split(':').slice(2).join(':'));
+  return send(token, chat, 'درخواست نامعتبر است. /menu را بفرست.');
+}
+async function checkPayment(token: string, chat: string, sender: string, role: Role, op: Obj | undefined, bookingId: string) {
+  const latest = await getDb(); const b = (latest.bookings || []).find((x: Obj) => String(x.id) === bookingId || String(x.ref_id) === bookingId);
+  if (!b) return send(token, chat, 'نوبت پیدا نشد.');
+  if (b.customer_chat_id && String(b.customer_chat_id) !== sender && role !== 'owner' && !(role === 'barber' && Number(b.operator_id) === Number(op?.id))) return send(token, chat, '⛔ اجازه مشاهده وضعیت این نوبت را ندارید.');
+  if (paid(b)) return send(token, chat, `✅ پرداخت نوبت تأیید شده است.\nکد: ${b.ref_id || b.id}`);
+  if (!b.tcart_invoice_id) return send(token, chat, `وضعیت پرداخت هنوز قابل استعلام خودکار نیست.\nکد پیگیری: ${b.ref_id || b.id}`);
+  const apiKey = String(latest.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
+  if (!apiKey) return send(token, chat, 'کلید درگاه پرداخت تنظیم نشده است.');
+  try {
+    const invoice = await getTcartInvoice({ apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, b.tcart_invoice_id);
+    const external = String(invoice.external_order_id || ''); const amount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
+    if (String(invoice.status || '').toLowerCase() === 'paid' && external === String(b.id) && amount === Number(b.amount)) {
+      b.payment_status = 'PAID'; b.paid_at = new Date().toISOString(); b.ref_id = String(invoice.tracking_code || b.ref_id || b.id);
+      if (b.discount_applied) { const discount = (latest.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === String(b.discount_applied).toUpperCase()); if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1; }
+      const barber = (latest.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id));
+      if (barber?.bale_chat_id && !b.bale_notified_at) { try { await send(token, String(barber.bale_chat_id), `🔔 پرداخت نوبت تأیید شد\nمشتری: ${b.customer_name}\nتاریخ: ${b.date} | ساعت: ${b.start_time}\nخدمات: ${(b.services || []).join('، ')}\nمبلغ: ${toman(b.amount)}`); b.bale_notified_at = new Date().toISOString(); b.notification_status = 'sent'; } catch { b.notification_status = 'failed'; } }
+      await saveDb(latest);
+      return send(token, chat, `✅ پرداخت با موفقیت از درگاه تأیید شد.\nکد پیگیری: ${b.ref_id}`);
+    }
+    return send(token, chat, `🕓 هنوز پرداخت تأیید نشده است.\nوضعیت درگاه: ${invoice.status || 'نامشخص'}\nکد: ${b.ref_id || b.id}`);
+  } catch (e: any) { return send(token, chat, `استعلام پرداخت ناموفق بود: ${e.message || 'خطای نامشخص'}`); }
+}
+async function processText(token: string, chat: string, sender: string, text: string, db: Obj, role: Role, op: Obj | undefined, request: Request) {
+  const session = await getSession(chat); const owner = role === 'owner'; const barber = role === 'barber' && Boolean(op); const ownId = Number(op?.id);
+  if (text === '/id' || text === '/myid') return send(token, chat, `شناسه حساب بله شما:\n${sender}\n\nاین شناسه را در بخش پروفایل پرسنلی سایت ثبت کنید.`);
+  if (text === '/start' || text === '/menu') { await clearSession(chat); return send(token, chat, menuText(role, op), keyboard(role)); }
+  if (text === '/book' || text === '/reserve') return showBarberMenu(token, chat, db);
+  if (text === '/mybookings') { const rows = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender); return send(token, chat, rows.length ? rows.map((b: Obj) => bookingText(b, db)).join('\n\n') : 'نوبتی به حساب بله شما متصل نیست. کد پیگیری را با /status ارسال کن.'); }
+  if (text.startsWith('/status ')) { const code = text.slice(8).trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (b.customer_chat_id && String(b.customer_chat_id) !== sender && !owner && !(barber && Number(b.operator_id) === ownId)) return send(token, chat, '⛔ این نوبت به حساب شما تعلق ندارد.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
+  if (text.startsWith('/cancel ')) { const code = text.slice(8).trim().toUpperCase(); const idx = (db.bookings || []).findIndex((b: Obj) => [b.id, b.ref_id].some(v => String(v || '').toUpperCase() === code)); if (idx < 0) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); const b = db.bookings[idx]; if (b.customer_chat_id && String(b.customer_chat_id) !== sender && !owner && !(barber && Number(b.operator_id) === ownId)) return send(token, chat, '⛔ اجازه لغو این نوبت را ندارید.'); if (!b.customer_chat_id && !owner && !(barber && Number(b.operator_id) === ownId)) return send(token, chat, 'برای امنیت نوبت‌های قدیمی، لغو از ربات ممکن نیست؛ از سایت یا پشتیبانی سالن اقدام کن.'); db.bookings.splice(idx, 1); await saveDb(db); return send(token, chat, '✅ نوبت لغو شد و از برنامه خارج شد.'); }
+  if (session.step === 'track' && !text.startsWith('/')) { await clearSession(chat); const code = text.trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (b.customer_chat_id && String(b.customer_chat_id) !== sender) return send(token, chat, 'این کد به حساب دیگری متصل است.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
+  if (session.step === 'discount' && !text.startsWith('/')) { const code = text.trim().toUpperCase(); const d = (db.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === code && x.active !== false && (!x.operator_id || Number(x.operator_id) === Number(session.operator_id))); if (!d) return send(token, chat, 'کد تخفیف معتبر نیست یا برای این آرایشگر قابل استفاده نیست. کد را دوباره بفرست یا «بدون تخفیف» را انتخاب کن.'); const raw = d.type === 'fixed' ? Number(d.value) : Math.round(Number(session.subtotal) * Number(d.value) / 100); session.discount_code = d.code; session.amount = Math.max(0, Number(session.subtotal) - Math.min(Number(session.subtotal), raw)); session.step = 'date'; await setSession(chat, session); return send(token, chat, `✅ تخفیف اعمال شد: ${d.code}\nمبلغ نهایی: ${toman(session.amount)}\n\nتاریخ را انتخاب کن:`, { inline_keyboard: shamsiDays().map(x => [{ text: x.label, callback_data: `book:date:${x.date}` }]) }); }
+  if (session.step === 'name' && !text.startsWith('/')) { if (text.length < 3 || text.length > 100) return send(token, chat, 'نام باید بین ۳ تا ۱۰۰ نویسه باشد.'); session.customer_name = text; session.step = 'phone'; await setSession(chat, session); return send(token, chat, 'شماره موبایل را با فرمت 09xxxxxxxxx ارسال کن:'); }
+  if (session.step === 'phone' && !text.startsWith('/')) {
+    const releaseLock = await acquireReservationLock();
+    if (!releaseLock) return send(token, chat, 'یک رزرو دیگر در حال ثبت نهایی است؛ چند لحظه بعد دوباره تلاش کن.');
+    try {
+      const phone = text.replace(/[\s-]/g, ''); if (!/^09\d{9}$/.test(phone)) return send(token, chat, 'شماره همراه معتبر نیست؛ با 09 و ۱۱ رقم وارد کن.');
+      const latest = await getDb(); const services = (latest.services || []).filter((x: Obj) => (session.service_ids || []).includes(String(x.id)) && Number(x.operator_id) === Number(session.operator_id));
+      const duration = services.reduce((a: number, x: Obj) => a + Number(x.duration || 30), 0); const amount = Number(session.amount ?? session.subtotal ?? 0);
+      if (!services.length || !slotList(latest, Number(session.operator_id), session.date, duration).includes(session.start_time)) { await clearSession(chat); return send(token, chat, 'این ساعت در این فاصله رزرو شده است. لطفاً رزرو را از ابتدا انجام بده.', keyboard('customer')); }
+      const barberOp = (latest.operators || []).find((x: Obj) => Number(x.id) === Number(session.operator_id));
+      const bookingId = `bale_${Date.now()}_${randomBytes(8).toString('hex')}`; const end = toTime(toMins(session.start_time) + duration);
+      const booking: Obj = { id: bookingId, operator_id: Number(session.operator_id), operator_name: barberOp?.name || 'آرایشگر', date: session.date, start_time: session.start_time, end_time: end, duration, customer_name: session.customer_name, customer_phone: phone, customer_chat_id: sender, services: services.map((x: Obj) => x.title), amount, discount_applied: session.discount_code || null, payment_status: 'PENDING_PAYMENT', notification_status: 'none', created_at: new Date().toISOString(), source: 'bale' };
+      latest.bookings = latest.bookings || []; latest.bookings.unshift(booking);
+      const apiKey = String(latest.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
+      if (!apiKey) { await clearSession(chat); return send(token, chat, 'درگاه پرداخت سالن تنظیم نشده است؛ نوبت برای جلوگیری از رزرو بدون پرداخت ثبت نشد. لطفاً با سالن تماس بگیر.'); }
+      try {
+        const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.onrender.com').replace(/\/$/, '');
+        const invoice = await createTcartInvoice({ credentials: { apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, amountToman: amount, title: `رزرو سالن الف - ${barberOp?.name || ''}`, externalOrderId: bookingId, buyerRef: phone, returnUrl: `${site}/?payment_status=success&booking_id=${bookingId}`, callbackUrl: `${site}/api/payment`, expiresMinutes: 5 });
+        booking.tcart_invoice_id = invoice.invoiceId; booking.ref_id = invoice.trackingCode || bookingId; booking.payment_url = invoice.paymentUrl; await saveDb(latest); await clearSession(chat);
+        return send(token, chat, `✅ پیش‌فاکتور رزرو صادر شد\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\nبرای پرداخت، لینک زیر را باز کن. نوبت پس از تأیید درگاه قطعی می‌شود:\n${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🔄 بررسی وضعیت پرداخت', callback_data: `pay:check:${bookingId}` }], [{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
+      } catch (e: any) { await clearSession(chat); return send(token, chat, `صدور فاکتور ناموفق بود و نوبت ذخیره نشد.\n${e.message || 'خطای نامشخص'}`); }
+    
+    } finally { await releaseLock(); }
+  }
+  if (text.startsWith('/addservice ') && barber) { const a = text.slice(12).split('|').map(x => x.trim()); if (a.length !== 3 || !a[0] || !/^\d+$/.test(a[1]) || !/^\d+$/.test(a[2]) || Number(a[1]) < 5 || Number(a[2]) < 0) return send(token, chat, 'فرمت: /addservice عنوان|مدت‌زمان-دقیقه|قیمت-تومان'); db.services = db.services || []; const item = { id: `srv_${Date.now()}`, operator_id: ownId, title: a[0], duration: Number(a[1]), price: Number(a[2]) }; db.services.push(item); await saveDb(db); return send(token, chat, `✅ خدمت «${item.title}» ثبت شد.`); }
+  if (text.startsWith('/editservice ') && barber) { const a = text.slice(13).split('|').map(x => x.trim()); const item = (db.services || []).find((x: Obj) => String(x.id) === a[0] && Number(x.operator_id) === ownId); if (!item || a.length !== 4 || !a[1] || !/^\d+$/.test(a[2]) || !/^\d+$/.test(a[3])) return send(token, chat, 'فرمت: /editservice شناسه|عنوان|مدت‌زمان|قیمت'); Object.assign(item, { title: a[1], duration: Number(a[2]), price: Number(a[3]) }); await saveDb(db); return send(token, chat, '✅ خدمت ویرایش شد.'); }
+  if (text.startsWith('/delservice ') && barber) { const id = text.slice(12).trim(); const before = (db.services || []).length; db.services = (db.services || []).filter((x: Obj) => !(String(x.id) === id && Number(x.operator_id) === ownId)); await saveDb(db); return send(token, chat, before === db.services.length ? 'خدمت پیدا نشد.' : '✅ خدمت حذف شد.'); }
+  if (text.startsWith('/addshift ') && barber) { const a = text.slice(10).split('|').map(x => x.trim()); if (a.length !== 3 || !/^\d{4}\/\d{2}\/\d{2}$/.test(a[0]) || !/^\d{2}:\d{2}$/.test(a[1]) || !/^\d{2}:\d{2}$/.test(a[2]) || toMins(a[1]) >= toMins(a[2])) return send(token, chat, 'فرمت: /addshift تاریخ-شمسی|ساعت-شروع|ساعت-پایان'); db.intervals = db.intervals || []; if (db.intervals.some((x: Obj) => Number(x.operator_id) === ownId && x.date === a[0] && a[1] < x.end_time && a[2] > x.start_time)) return send(token, chat, 'این شیفت با شیفت ثبت‌شده هم‌پوشانی دارد.'); db.intervals.push({ id: `int_${Date.now()}`, operator_id: ownId, date: a[0], start_time: a[1], end_time: a[2] }); await saveDb(db); return send(token, chat, '✅ شیفت ثبت شد.'); }
+  if (text.startsWith('/delshift ') && barber) { const id = text.slice(10).trim(); const n = (db.intervals || []).length; db.intervals = (db.intervals || []).filter((x: Obj) => !(String(x.id) === id && Number(x.operator_id) === ownId)); await saveDb(db); return send(token, chat, n === db.intervals.length ? 'شیفت پیدا نشد.' : '✅ شیفت حذف شد.'); }
+  if (text.startsWith('/offday ') && barber) { const date = text.slice(8).trim(); if (!/^\d{4}\/\d{2}\/\d{2}$/.test(date)) return send(token, chat, 'فرمت: /offday 1405/09/21'); db.off_days = db.off_days || []; if (!db.off_days.some((x: Obj) => Number(x.operator_id) === ownId && x.date === date)) db.off_days.push({ id: `off_${Date.now()}`, operator_id: ownId, date }); await saveDb(db); return send(token, chat, `⛔ ${date} به‌عنوان روز تعطیل ثبت شد.`); }
+  if (text.startsWith('/deloffday ') && barber) { const date = text.slice(11).trim(); db.off_days = (db.off_days || []).filter((x: Obj) => !(Number(x.operator_id) === ownId && x.date === date)); await saveDb(db); return send(token, chat, 'تعطیلی موردنظر در صورت وجود حذف شد.'); }
+  if (text.startsWith('/adddiscount ') && barber) { const a = text.slice(13).split('|').map(x => x.trim()); if (a.length !== 3 || !/^[A-Za-z0-9_-]{3,24}$/.test(a[0]) || !['percent', 'fixed'].includes(a[1]) || !/^\d+$/.test(a[2]) || (a[1] === 'percent' && Number(a[2]) > 100)) return send(token, chat, 'فرمت: /adddiscount کد|percent یا fixed|مقدار'); db.discounts = db.discounts || []; if (db.discounts.some((x: Obj) => String(x.code).toUpperCase() === a[0].toUpperCase())) return send(token, chat, 'این کد تخفیف قبلاً ثبت شده است.'); db.discounts.push({ code: a[0].toUpperCase(), operator_id: ownId, type: a[1], value: Number(a[2]), usage_count: 0, active: true }); await saveDb(db); return send(token, chat, '✅ کد تخفیف ثبت شد.'); }
+  if (text.startsWith('/deldiscount ') && barber) { const code = text.slice(13).trim().toUpperCase(); db.discounts = (db.discounts || []).filter((x: Obj) => !(String(x.code).toUpperCase() === code && Number(x.operator_id) === ownId)); await saveDb(db); return send(token, chat, 'کد تخفیف حذف شد (در صورت وجود).'); }
+  if (text.startsWith('/addwork ') && barber) { const title = text.slice(9).trim(); if (!title) return send(token, chat, 'فرمت: /addwork عنوان سپس تصویر را ارسال کن.'); await setSession(chat, { step: 'portfolio_photo', title }); return send(token, chat, 'حالا تصویر نمونه‌کار را به‌صورت عکس ارسال کن. حداکثر حجم ذخیره‌سازی ۵ مگابایت است.'); }
+  if (text.startsWith('/delwork ') && barber) { const id = text.slice(9).trim(); const n = (db.portfolios || []).length; db.portfolios = (db.portfolios || []).filter((x: Obj) => !(String(x.id) === id && Number(x.operator_id) === ownId)); await saveDb(db); return send(token, chat, n === db.portfolios.length ? 'نمونه‌کار پیدا نشد.' : '✅ نمونه‌کار حذف شد.'); }
+  if (text.startsWith('/setprofile ') && barber) { const a = text.slice(12).split('|').map(x => x.trim()); if (a.length < 2) return send(token, chat, 'فرمت: /setprofile شماره‌تلفن|اینستاگرام'); op!.phone = a[0]; op!.instagram = a[1]; await saveDb(db); return send(token, chat, '✅ پروفایل شما به‌روزرسانی شد.'); }
+  if (text.startsWith('/changepassword ') && barber) { const a = text.slice(16).split('|'); if (a.length !== 2 || a[1].trim().length < 6 || a[1].trim().length > 100) return send(token, chat, 'فرمت: /changepassword رمزفعلی|رمزجدید (حداقل ۶ نویسه)'); if (String(op!.password || '') !== a[0].trim()) return send(token, chat, 'رمز فعلی صحیح نیست.'); op!.password = a[1].trim(); await saveDb(db); return send(token, chat, '✅ رمز عبور حساب سایت شما تغییر کرد.'); }
+  if (text.startsWith('/setadvance ') && barber) { const hours = Number(text.slice(12).trim()); if (!Number.isInteger(hours) || hours < 0 || hours > 168) return send(token, chat, 'فرمت: /setadvance تعداد-ساعت (۰ تا ۱۶۸)'); op!.min_advance_hours = hours; await saveDb(db); return send(token, chat, `حداقل زمان رزرو از ${hours} ساعت قبل تنظیم شد.`); }
+  if (text.startsWith('/addbarber ') && owner) { const a = text.slice(11).split('|').map(x => x.trim()); if (a.length !== 3 || !a[0] || !/^[a-zA-Z0-9_]{3,30}$/.test(a[1]) || !/^09\d{9}$/.test(a[2])) return send(token, chat, 'فرمت: /addbarber نام|نام‌کاربری|موبایل'); if ((db.operators || []).some((x: Obj) => String(x.username).toLowerCase() === a[1].toLowerCase())) return send(token, chat, 'این نام‌کاربری قبلاً استفاده شده است.'); const id = Math.max(0, ...(db.operators || []).map((x: Obj) => Number(x.id) || 0)) + 1; const password = randomBytes(9).toString('base64url'); db.operators = db.operators || []; db.operators.push({ id, name: a[0], username: a[1], password, phone: a[2], role: 'barber', min_advance_hours: 0, bale_chat_id: '' }); await saveDb(db); return send(token, chat, `✅ آرایشگر ساخته شد.\nنام: ${a[0]}\nنام‌کاربری: ${a[1]}\nرمز موقت: ${password}\nشناسه: ${id}\n\nبرای اتصال بله، آرایشگر /id را بفرستد و شناسه در پروفایلش ثبت شود.`); }
+  if (text.startsWith('/editbarber ') && owner) { const a = text.slice(12).split('|').map(x => x.trim()); const target = (db.operators || []).find((x: Obj) => String(x.username || '').toLowerCase() === String(a[0] || '').toLowerCase() && !['developer', 'owner'].includes(String(x.role))); if (!target || a.length !== 4 || !a[1] || !/^09\d{9}$/.test(a[2])) return send(token, chat, 'فرمت: /editbarber username|نام|موبایل|اینستاگرام'); target.name = a[1]; target.phone = a[2]; target.instagram = a[3]; await saveDb(db); return send(token, chat, 'اطلاعات آرایشگر ویرایش شد.'); }
+  if (text.startsWith('/delbarber ') && owner) { const username = text.slice(11).trim().toLowerCase(); const target = (db.operators || []).find((x: Obj) => String(x.username || '').toLowerCase() === username && !['developer', 'owner'].includes(String(x.role))); if (!target) return send(token, chat, 'آرایشگر پیدا نشد یا قابل حذف نیست.'); db.operators = db.operators.filter((x: Obj) => Number(x.id) !== Number(target.id)); db.services = (db.services || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.intervals = (db.intervals || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.off_days = (db.off_days || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.portfolios = (db.portfolios || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.discounts = (db.discounts || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); await saveDb(db); return send(token, chat, `آرایشگر ${target.name} حذف شد. نوبت‌های تاریخی او برای حفظ سوابق باقی ماندند.`); }
+  if (text.startsWith('/setrole ') && owner) { const [, username, next] = text.split(/\s+/); const target = (db.operators || []).find((x: Obj) => String(x.username || '').toLowerCase() === String(username || '').toLowerCase()); if (!target || target.role === 'developer' || target.role === 'owner' || !['barber', 'developer'].includes(next)) return send(token, chat, 'فرمت: /setrole username barber (نقش مدیر کل از این مسیر تغییر نمی‌کند).'); if (next === 'developer') return send(token, chat, 'تغییر نقش به مدیر کل از ربات مجاز نیست؛ مدیر کل فقط با BALE_OWNER_CHAT_ID تعیین می‌شود.'); target.role = 'barber'; await saveDb(db); return send(token, chat, `نقش ${target.name} روی آرایشگر تنظیم شد.`); }
+  if (text.startsWith('/setinfo ') && owner) { const a = text.slice(9).split('|'); if (a.length < 2) return send(token, chat, 'فرمت: /setinfo phone|مقدار یا address|مقدار یا instagram|مقدار یا map_url|name|welcome_text|welcome_title|arrival_rule|cancellation_rule|install_prompt_text'); const key = a[0].trim(); const allowed = ['name', 'phone', 'address', 'instagram', 'map_url', 'welcome_text', 'welcome_title', 'arrival_rule', 'cancellation_rule', 'install_prompt_text']; if (!allowed.includes(key)) return send(token, chat, 'این فیلد از طریق ربات قابل ویرایش نیست.'); db.salon_info = db.salon_info || {}; db.salon_info[key] = a.slice(1).join('|').trim(); await saveDb(db); return send(token, chat, '✅ اطلاعات سالن ذخیره شد.'); }
+  if (text === '/resetbookings CONFIRM' && owner) { db.bookings = []; await saveDb(db); return send(token, chat, '⚠️ تمام نوبت‌ها حذف شدند. این عملیات قابل بازگشت نیست.'); }
+  if (text === '/help') return action(token, chat, sender, db, role, op, 'help');
+  if (text === '/myservices' && barber) return action(token, chat, sender, db, role, op, 'barber:services');
+  return send(token, chat, 'دستور شناخته نشد. برای دیدن امکانات /menu را بفرست.', keyboard(role));
 }
 
+export async function GET() { return NextResponse.json({ ok: true, service: 'alef-barber-bale-webhook' }); }
 export async function POST(request: Request) {
   try {
-    const expectedSecret = String(process.env.BALE_WEBHOOK_SECRET || '').trim();
-    if (!expectedSecret) {
-      return NextResponse.json({ ok: false, error: 'Webhook secret is not configured.' }, { status: 503 });
-    }
-    const suppliedSecret = request.headers.get('x-bot-api-secret-token');
-    if (suppliedSecret !== expectedSecret) {
-      return NextResponse.json({ ok: false }, { status: 401 });
-    }
-
-    const update: any = await request.json();
-    const db = await getDb();
-    const token = getToken();
+    const expected = String(process.env.BALE_WEBHOOK_SECRET || '').trim();
+    if (!expected) return NextResponse.json({ ok: false, error: 'Webhook secret is not configured.' }, { status: 503 });
+    const supplied = request.headers.get('x-bot-api-secret-token') || '';
+    if (supplied !== expected) return NextResponse.json({ ok: false }, { status: 401 });
+    const update: any = await request.json(); const db = await getDb(); const token = tokenFor(db);
     if (!token) return NextResponse.json({ ok: true, ignored: 'bot token missing' });
-
-    const message = update.message || update.edited_message;
-    const callback = update.callback_query;
-    const chatId = message?.chat?.id ?? callback?.message?.chat?.id;
-    const senderId = message?.from?.id ?? callback?.from?.id;
-    if (chatId === undefined || senderId === undefined) return NextResponse.json({ ok: true });
-
-    const chatType = message?.chat?.type ?? callback?.message?.chat?.type;
+    const message = update.message || update.edited_message; const callback = update.callback_query;
+    const chatIdRaw = message?.chat?.id ?? callback?.message?.chat?.id; const senderRaw = message?.from?.id ?? callback?.from?.id;
+    if (chatIdRaw === undefined || senderRaw === undefined) return NextResponse.json({ ok: true });
+    const chat = String(chatIdRaw); const sender = String(senderRaw); const chatType = message?.chat?.type ?? callback?.message?.chat?.type;
     if (chatType && chatType !== 'private') return NextResponse.json({ ok: true });
-
-    const sender = String(chatId);
-    const ownerChatId = String(process.env.BALE_OWNER_CHAT_ID || '').trim();
-    const linkedOperator = (db.operators || []).find((item: any) => String(item.bale_chat_id || '').trim() === sender);
-    const isOwner = Boolean(ownerChatId && ownerChatId === sender) || roleOf(linkedOperator) === 'owner';
-    const role = isOwner ? 'owner' : roleOf(linkedOperator);
-    const operator = isOwner && !linkedOperator ? null : linkedOperator;
-
-    if (callback) {
-      await answerCallback(token, String(callback.id));
-      const callbackData=String(callback.data || 'menu');
-      if(callbackData.startsWith('book:')) await handleBookingCallback(token,chatId,db,callbackData);
-      else await handleAction(db, token, chatId, role, operator, callbackData);
-      return NextResponse.json({ ok: true });
+    const actor = actorFor(db, sender);
+    if (callback) { try { await bale(token, 'answerCallbackQuery', { callback_query_id: callback.id }); } catch {} const data = String(callback.data || 'menu'); if (data.startsWith('book:')) await bookingCallback(token, chat, sender, db, data); else await action(token, chat, sender, db, actor.role, actor.operator, data); return NextResponse.json({ ok: true }); }
+    if (message?.photo?.length) {
+      const session = await getSession(chat);
+      if (session.step !== 'portfolio_photo' || actor.role !== 'barber' || !actor.operator) return NextResponse.json({ ok: true });
+      const photo = message.photo[message.photo.length - 1];
+      const fileInfo = await bale(token, 'getFile', { file_id: photo.file_id }); const filePath = String(fileInfo?.result?.file_path || '');
+      if (!filePath) { await send(token, chat, 'دریافت تصویر از بله انجام نشد.'); return NextResponse.json({ ok: true }); }
+      const fileRes = await fetch(`https://tapi.bale.ai/file/bot${token}/${filePath}`, { signal: AbortSignal.timeout(20000) });
+      if (!fileRes.ok) { await send(token, chat, 'دانلود تصویر ناموفق بود.'); return NextResponse.json({ ok: true }); }
+      const bytes = Buffer.from(await fileRes.arrayBuffer());
+      if (bytes.length > 5 * 1024 * 1024) { await send(token, chat, 'حجم تصویر بیش از ۵ مگابایت است. تصویر کوچک‌تری ارسال کن.'); return NextResponse.json({ ok: true }); }
+      const headerMime = fileRes.headers.get('content-type') || ''; const ext = filePath.split('.').pop()?.toLowerCase(); const mime = /^image\/(jpeg|png|webp)$/.test(headerMime) ? headerMime : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'; if (!/^image\/(jpeg|png|webp)$/.test(mime)) { await send(token, chat, 'فرمت تصویر پشتیبانی نمی‌شود. JPG، PNG یا WEBP بفرست.'); return NextResponse.json({ ok: true }); }
+      db.portfolios = db.portfolios || []; const item = { id: `p_${Date.now()}`, operator_id: Number(actor.operator.id), title: String(session.title || message.caption || 'نمونه‌کار').slice(0, 100), image: `data:${mime};base64,${bytes.toString('base64')}` }; db.portfolios.unshift(item); await saveDb(db); await clearSession(chat); await send(token, chat, `✅ نمونه‌کار «${item.title}» ذخیره شد و در سایت هم نمایش داده می‌شود.`); return NextResponse.json({ ok: true });
     }
-
-    const text = String(message?.text || '').trim();
-    if (!text) return NextResponse.json({ ok: true });
-
-    const session = await getSession(chatId);
-    if (session.step === 'name' && text && !text.startsWith('/')) {
-      session.customer_name=text.slice(0,100); session.step='phone'; await setSession(chatId,session);
-      await sendMessage(token,chatId,'شماره تلفن همراه خود را ارسال کن (مثلاً 09123456789):');
-      return NextResponse.json({ok:true});
-    }
-    if (session.step === 'phone' && text && !text.startsWith('/')) {
-      const phone=text.replace(/[\s-]/g,'');
-      if(!/^09\d{9}$/.test(phone)){await sendMessage(token,chatId,'شماره همراه معتبر نیست. شماره را با 09 وارد کن:');return NextResponse.json({ok:true});}
-      const latest=await getDb();
-      const services=(latest.services||[]).filter((x:any)=>(session.service_ids||[]).includes(String(x.id)) && Number(x.operator_id)===Number(session.operator_id));
-      const duration=services.reduce((a:number,x:any)=>a+Number(x.duration||30),0), amount=services.reduce((a:number,x:any)=>a+Number(x.price||0),0);
-      const slots=slotList(latest,Number(session.operator_id),session.date,duration);
-      if(!slots.includes(session.start_time)){await clearSession(chatId);await sendMessage(token,chatId,'متأسفانه این ساعت در همین فاصله رزرو شده است. لطفاً رزرو را از ابتدا انجام بده.',menuFor('customer'));return NextResponse.json({ok:true});}
-      const operator=(latest.operators||[]).find((x:any)=>Number(x.id)===Number(session.operator_id));
-      const bookingId=`bale_${Date.now()}_${Math.floor(Math.random()*10000)}`;
-      const end=toTime(toMins(session.start_time)+duration);
-      const booking:any={id:bookingId,operator_id:Number(session.operator_id),operator_name:operator?.name||'آرایشگر',date:session.date,start_time:session.start_time,end_time:end,duration,customer_name:session.customer_name,customer_phone:phone,services:services.map((x:any)=>x.title),amount,payment_status:'PENDING_PAYMENT',notification_status:'none',created_at:new Date().toISOString(),source:'bale'};
-      latest.bookings=latest.bookings||[]; latest.bookings.unshift(booking); await saveDb(latest);
-      const apiKey=process.env.TCART_API_KEY||latest.salon_info?.tcart_api_key||'';
-      if(!apiKey){await clearSession(chatId);await sendMessage(token,chatId,`نوبت موقت ثبت شد، اما درگاه پرداخت تنظیم نشده است. کد پیگیری: ${bookingId}
-لطفاً با سالن تماس بگیر.`);return NextResponse.json({ok:true});}
-      try {
-        const host=request.headers.get('host')||'alef-barber.onrender.com';
-        const invoice=await fetch('https://tcartt.com/api/v1/invoices',{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${apiKey}`,'Accept':'application/json'},body:JSON.stringify({amount_toman:amount,title:`رزرو نوبت سالن الف - ${operator?.name||''}`,external_order_id:bookingId,buyer_ref:phone,return_url:`https://${host}/?payment_status=success&booking_id=${bookingId}`,callback_url:`https://${host}/api/payment`,expires_minutes:5})});
-        const result:any=await invoice.json();
-        if(!invoice.ok||!result?.payment_url){throw new Error(result?.error||'صدور لینک پرداخت ناموفق بود.');}
-        booking.ref_id=result.tracking_code; await saveDb(latest); await clearSession(chatId);
-        await sendMessage(token,chatId,`✅ اطلاعات نوبت آماده شد
-💈 ${operator?.name||'آرایشگر'}
-📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}
-✂️ ${booking.services.join('، ')}
-💰 ${toman(amount)}
-
-برای پرداخت از لینک زیر استفاده کن:
-${result.payment_url}
-
-نوبت پس از تأیید پرداخت نهایی می‌شود.`);
-      } catch(e:any) { await clearSession(chatId); await sendMessage(token,chatId,`ثبت لینک پرداخت با خطا مواجه شد: ${e.message||'خطای نامشخص'}
-کد نوبت: ${bookingId}`); }
-      return NextResponse.json({ok:true});
-    }
-
-    if (text.startsWith('/start')) {
-      const greeting = role === 'customer'
-        ? 'به ربات سالن پیرایش الف خوش آمدید. برای استفاده از امکانات مدیریتی، حساب پرسنلی باید از طریق پنل سایت به شناسه بله شما متصل شود.'
-        : `سلام ${operator?.name || 'مدیر'} عزیز. حساب شما با نقش «${role === 'owner' ? 'مدیر کل' : role === 'admin' ? 'ادمین' : 'اپراتور'}» شناسایی شد.`;
-      await sendMessage(token, chatId, greeting, menuFor(role));
-      return NextResponse.json({ ok: true });
-    }
-
-    if (text === '/id' || text === '/myid') {
-      await sendMessage(token, chatId, `شناسه چت بله شما:\n\`${sender}\`\n\nاین شناسه را فقط در پروفایل خودتان در پنل سالن ثبت کنید.`);
-      return NextResponse.json({ ok: true });
-    }
-
-    if (text === '/book') { await sendBookingMenu(token,chatId,db); return NextResponse.json({ok:true}); }
-    if (text === '/myservices' && role === 'operator' && operator) { await sendMessage(token,chatId,servicesText(db,Number(operator.id))); return NextResponse.json({ok:true}); }
-    if (text.startsWith('/addservice ') && role === 'operator' && operator) {
-      const parts=text.slice(12).split('|').map((x:string)=>x.trim());
-      if(parts.length!==3 || !parts[0] || !/^\d+$/.test(parts[1]) || !/^\d+$/.test(parts[2])) { await sendMessage(token,chatId,'فرمت: /addservice عنوان|مدت‌زمان-دقیقه|قیمت-تومان'); return NextResponse.json({ok:true}); }
-      db.services=db.services||[]; const service={id:`srv_${Date.now()}`,operator_id:Number(operator.id),title:parts[0],duration:Number(parts[1]),price:Number(parts[2])}; db.services.push(service); await saveDb(db); await sendMessage(token,chatId,`✅ خدمت «${service.title}» ثبت شد.`); return NextResponse.json({ok:true});
-    }
-    if (text.startsWith('/addshift ') && role === 'operator' && operator) {
-      const parts=text.slice(10).split('|').map((x:string)=>x.trim());
-      if(parts.length!==3 || !/^\d{4}\/\d{2}\/\d{2}$/.test(parts[0]) || !/^\d{2}:\d{2}$/.test(parts[1]) || !/^\d{2}:\d{2}$/.test(parts[2]) || toMins(parts[1])>=toMins(parts[2])) { await sendMessage(token,chatId,'فرمت: /addshift تاریخ-شمسی|ساعت-شروع|ساعت-پایان\nمثال: /addshift 1405/09/21|09:00|18:00'); return NextResponse.json({ok:true}); }
-      db.intervals=db.intervals||[]; db.intervals.push({id:`int_${Date.now()}`,operator_id:Number(operator.id),date:parts[0],start_time:parts[1],end_time:parts[2]}); await saveDb(db); await sendMessage(token,chatId,'✅ شیفت ثبت شد.'); return NextResponse.json({ok:true});
-    }
-    if (text.startsWith('/offday ') && role === 'operator' && operator) {
-      const date=text.slice(8).trim(); if(!/^\d{4}\/\d{2}\/\d{2}$/.test(date)){await sendMessage(token,chatId,'فرمت: /offday 1405/09/21');return NextResponse.json({ok:true});}
-      db.off_days=db.off_days||[]; if(!db.off_days.some((x:any)=>Number(x.operator_id)===Number(operator.id)&&x.date===date)) db.off_days.push({id:`off_${Date.now()}`,operator_id:Number(operator.id),date}); await saveDb(db); await sendMessage(token,chatId,`✅ ${date} به‌عنوان روز تعطیل ثبت شد.`); return NextResponse.json({ok:true});
-    }
-    if (text === '/myshifts' && role === 'operator' && operator) {
-      const rows=(db.intervals||[]).filter((x:any)=>Number(x.operator_id)===Number(operator.id)); await sendMessage(token,chatId,rows.length?'🕒 شیفت‌های ثبت‌شده:\n'+rows.map((x:any)=>`${x.date}: ${x.start_time} تا ${x.end_time}`).join('\n'):'شیفتی ثبت نشده است.'); return NextResponse.json({ok:true});
-    }
-    if (text.startsWith('/adddiscount ') && role === 'operator' && operator) {
-      const parts=text.slice(13).split('|').map((x:string)=>x.trim());
-      if(parts.length!==3 || !/^[A-Za-z0-9_-]{3,24}$/.test(parts[0]) || !['percent','fixed'].includes(parts[1]) || !/^\d+$/.test(parts[2])) { await sendMessage(token,chatId,'فرمت: /adddiscount کد|percent یا fixed|مقدار'); return NextResponse.json({ok:true}); }
-      db.discounts=db.discounts||[]; db.discounts=db.discounts.filter((x:any)=>x.code!==parts[0]); db.discounts.push({code:parts[0].toUpperCase(),operator_id:Number(operator.id),type:parts[1],value:Number(parts[2]),usage_count:0,active:true}); await saveDb(db); await sendMessage(token,chatId,'✅ کد تخفیف ثبت شد.'); return NextResponse.json({ok:true});
-    }
-    if (text.startsWith('/deldiscount ') && role === 'operator' && operator) {
-      const code=text.slice(13).trim().toUpperCase(); db.discounts=(db.discounts||[]).filter((x:any)=>!(x.code===code && Number(x.operator_id)===Number(operator.id))); await saveDb(db); await sendMessage(token,chatId,'در صورت وجود، کد تخفیف شما حذف شد.'); return NextResponse.json({ok:true});
-    }
-    if (text.startsWith('/addoperator ') && (role==='owner' || role==='admin')) {
-      const parts=text.slice(13).split('|').map((x:string)=>x.trim());
-      if(parts.length!==3 || !parts[0] || !/^[a-zA-Z0-9_]{3,30}$/.test(parts[1]) || !/^09\d{9}$/.test(parts[2])) { await sendMessage(token,chatId,'فرمت: /addoperator نام|نام‌کاربری|موبایل'); return NextResponse.json({ok:true}); }
-      if((db.operators||[]).some((x:any)=>String(x.username).toLowerCase()===parts[1].toLowerCase())) { await sendMessage(token,chatId,'این نام‌کاربری قبلاً ثبت شده است.'); return NextResponse.json({ok:true}); }
-      const id=Math.max(0,...(db.operators||[]).map((x:any)=>Number(x.id)||0))+1; const password=Math.random().toString(36).slice(2,10);
-      db.operators=db.operators||[]; db.operators.push({id,name:parts[0],username:parts[1],password,phone:parts[2],role:'barber',min_advance_hours:0,bale_chat_id:''}); await saveDb(db); await sendMessage(token,chatId,`✅ اپراتور اضافه شد.\nنام: ${parts[0]}\nنام‌کاربری: ${parts[1]}\nرمز موقت: ${password}\nشناسه: ${id}`); return NextResponse.json({ok:true});
-    }
-    if (text.startsWith('/deloperator ') && (role==='owner' || role==='admin')) {
-      const username=text.slice(13).trim().toLowerCase(); const target=(db.operators||[]).find((x:any)=>String(x.username||'').toLowerCase()===username && !['developer','owner'].includes(x.role));
-      if(!target){await sendMessage(token,chatId,'اپراتور موردنظر پیدا نشد.');return NextResponse.json({ok:true});}
-      db.operators=db.operators.filter((x:any)=>Number(x.id)!==Number(target.id)); await saveDb(db); await sendMessage(token,chatId,`اپراتور ${target.name} حذف شد.`); return NextResponse.json({ok:true});
-    }
-    if (text === '/menu') {
-      await handleAction(db, token, chatId, role, operator, 'menu');
-      return NextResponse.json({ ok: true });
-    }
-
-    if (text === '/help') {
-      await handleAction(db, token, chatId, role, operator, 'help');
-      return NextResponse.json({ ok: true });
-    }
-
-    if (text === '/stats' || text === '/bookings' || text === '/services') {
-      const action = text.slice(1);
-      await handleAction(db, token, chatId, role, operator, action);
-      return NextResponse.json({ ok: true });
-    }
-
-    // نقش‌دهی فقط توسط مدیر کل و فقط به حساب‌های شناخته‌شده؛ دستور: /setrole username admin|barber
-    if (text.startsWith('/setrole ')) {
-      if (role !== 'owner') {
-        await sendMessage(token, chatId, '⛔ فقط مدیر کل اجازه تغییر نقش پرسنل را دارد.');
-        return NextResponse.json({ ok: true });
-      }
-      const [, username, nextRole] = text.split(/\s+/);
-      const target = (db.operators || []).find((item: any) => String(item.username || '').toLowerCase() === String(username || '').toLowerCase());
-      if (!target || !['admin', 'barber', 'operator'].includes(String(nextRole))) {
-        await sendMessage(token, chatId, 'فرمت صحیح: /setrole username admin یا /setrole username barber');
-        return NextResponse.json({ ok: true });
-      }
-      if (target.role === 'developer' || target.role === 'owner') {
-        await sendMessage(token, chatId, 'نقش مدیر کل از این مسیر قابل تغییر نیست.');
-        return NextResponse.json({ ok: true });
-      }
-      target.role = nextRole === 'admin' ? 'admin' : 'barber';
-      await saveDb(db);
-      await sendMessage(token, chatId, `✅ نقش ${target.name} به ${target.role === 'admin' ? 'ادمین' : 'اپراتور'} تغییر کرد.`);
-      return NextResponse.json({ ok: true });
-    }
-
-    await sendMessage(token, chatId, 'برای مشاهده امکانات، /menu را بفرستید.', menuFor(role));
+    const text = String(message?.text || '').trim(); if (!text) return NextResponse.json({ ok: true });
+    await processText(token, chat, sender, text, db, actor.role, actor.operator, request);
     return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error('Bale webhook error:', error);
-    // پاسخ موفق به وبهوک مانع تکرار بی‌پایان یک آپدیت خراب می‌شود.
-    return NextResponse.json({ ok: true });
-  }
+  } catch (error: any) { console.error('Bale webhook processing failed:', error); return NextResponse.json({ ok: true, warning: 'update handled with error' }); }
 }

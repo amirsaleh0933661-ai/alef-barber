@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
+import { verifyTcartSignature, getTcartInvoice } from '@/lib/tcart';
 
 const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl =
@@ -13,14 +14,7 @@ let redisClient: Redis | null = null;
 
 function getRedis(): Redis | null {
   if (!redisClient && redisUrl) {
-    try {
-      redisClient = new Redis(redisUrl, {
-        maxRetriesPerRequest: 2,
-        connectTimeout: 5000
-      });
-    } catch (e) {
-      console.error('Redis initialization error:', e);
-    }
+    redisClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, connectTimeout: 5000, lazyConnect: true });
   }
 
   return redisClient;
@@ -35,6 +29,7 @@ async function getDb() {
       if (cached) return JSON.parse(cached);
     } catch (err) {
       console.error('Redis read error:', err);
+      throw new Error('اتصال به پایگاه داده برقرار نشد.');
     }
   }
 
@@ -58,6 +53,7 @@ async function saveDb(data: any) {
       return;
     } catch (err) {
       console.error('Redis save error:', err);
+      throw new Error('ذخیره در پایگاه داده انجام نشد.');
     }
   }
 
@@ -76,7 +72,7 @@ async function saveDb(data: any) {
 async function sendBaleNotification(db: any, booking: any) {
   try {
     const token = String(
-      db?.salon_info?.bale_bot_token || ''
+      db?.salon_info?.bale_bot_token || process.env.BALE_BOT_TOKEN || ''
     ).trim();
 
     const operator = (db.operators || []).find(
@@ -146,6 +142,10 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
   const wasAlreadyPaid = booking.payment_status === 'PAID';
 
   booking.payment_status = 'PAID';
+  if (!wasAlreadyPaid && booking.discount_applied) {
+    const discount = (db.discounts || []).find((d: any) => String(d.code).toUpperCase() === String(booking.discount_applied).toUpperCase());
+    if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1;
+  }
 
   booking.ref_id =
     refId ||
@@ -164,6 +164,22 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
     }
   }
 
+  if (booking.customer_chat_id && !booking.customer_bale_notified_at) {
+    const token = String(db?.salon_info?.bale_bot_token || process.env.BALE_BOT_TOKEN || '').trim();
+    if (token) {
+      try {
+        const response = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ chat_id: booking.customer_chat_id, text: `✅ پرداخت نوبت شما تأیید شد و رزرو قطعی است.\n\n💈 ${booking.operator_name || 'آرایشگر'}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${(booking.services || []).join('، ')}\n💰 ${Number(booking.amount || 0).toLocaleString('fa-IR')} تومان\n🔖 کد پیگیری: ${booking.ref_id || booking.id}` }),
+          signal: AbortSignal.timeout(10000)
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.ok) booking.customer_bale_notified_at = new Date().toISOString();
+        await saveDb(db);
+      } catch (error) { console.error('Customer Bale notification failed:', error); }
+    }
+  }
+
   return {
     booking,
     wasAlreadyPaid
@@ -171,108 +187,51 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
 }
 
 export async function GET(req: Request) {
+  // The return_url is a browser redirect, not proof of payment. Only a signed
+  // TCart callback plus a server-side invoice status check can confirm payment.
   const url = new URL(req.url);
-  const { searchParams } = url;
-
-  const bookingId =
-    searchParams.get('booking_id') ||
-    searchParams.get('order_id') ||
-    searchParams.get('external_order_id');
-
-  const status = searchParams.get('status');
-
-  const refId =
-    searchParams.get('ref_id') ||
-    searchParams.get('tracking_code') ||
-    searchParams.get('transaction_id');
-
-  const baseUrl = url.origin;
-
-  if (status === 'failed' || status === 'canceled') {
-    return NextResponse.redirect(
-      `${baseUrl}/?payment_status=canceled`
-    );
-  }
-
+  const bookingId = url.searchParams.get('booking_id') || url.searchParams.get('order_id') || url.searchParams.get('external_order_id');
   const db = await getDb();
-
-  const booking = (db.bookings || []).find((b: any) =>
-    (bookingId && String(b.id) === String(bookingId)) ||
-    (refId && String(b.ref_id) === String(refId)) ||
-    (
-      bookingId &&
-      b.id &&
-      String(b.id).includes(String(bookingId))
-    )
-  );
-
-  if (!booking) {
-    const pendingBooking = (db.bookings || []).find(
-      (b: any) => b.payment_status === 'PENDING_PAYMENT'
-    );
-
-    if (pendingBooking) {
-      await confirmBooking(db, pendingBooking, refId ?? undefined);
-
-      return NextResponse.redirect(
-        `${baseUrl}/?payment_status=success&booking_id=${pendingBooking.id}&ref_id=${pendingBooking.ref_id}`
-      );
-    }
-
-    return NextResponse.redirect(
-      `${baseUrl}/?payment_status=not_found`
-    );
-  }
-
-  await confirmBooking(db, booking, refId ?? undefined);
-
-  return NextResponse.redirect(
-    `${baseUrl}/?payment_status=success&booking_id=${booking.id}&ref_id=${booking.ref_id}`
-  );
+  const booking = (db.bookings || []).find((b: any) => bookingId && String(b.id) === String(bookingId));
+  const state = booking?.payment_status === 'PAID' ? 'success' : 'pending';
+  const site = String(process.env.NEXT_PUBLIC_SITE_URL || url.origin).replace(/\/$/, '');
+  return NextResponse.redirect(`${site}/?payment_status=${state}${booking ? `&booking_id=${encodeURIComponent(String(booking.id))}` : ''}`);
 }
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
     const db = await getDb();
-
-    const targetBooking = (db.bookings || []).find((b: any) =>
-      (body.booking_id && String(b.id) === String(body.booking_id)) ||
-      (body.external_order_id && String(b.id) === String(body.external_order_id)) ||
-      (
-        body.tracking_code &&
-        String(b.ref_id) === String(body.tracking_code)
-      ) ||
-      (
-        body.ref_id &&
-        String(b.ref_id) === String(body.ref_id)
-      )
-    );
-
-    if (!targetBooking) {
-      return NextResponse.json(
-        { error: 'سفارشی یافت نشد.' },
-        { status: 404 }
-      );
+    const callbackSecret = String(db?.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '').trim();
+    const signature = req.headers.get('x-resid-signature');
+    if (!callbackSecret || !verifyTcartSignature(body, signature, callbackSecret)) {
+      return NextResponse.json({ error: 'امضای callback تیکارت معتبر نیست.' }, { status: 401 });
     }
 
-    await confirmBooking(
-      db,
-      targetBooking,
-      body.ref_id || body.tracking_code || undefined
-    );
+    const event = String(body.event || '');
+    const invoiceId = String(body.invoice_id || '').trim();
+    const externalOrderId = String(body.external_order_id || '').trim();
+    if (event !== 'payment.confirmed' || !invoiceId || !externalOrderId || String(body.status || '').toLowerCase() !== 'paid') {
+      return NextResponse.json({ error: 'رویداد پرداخت یا اطلاعات فاکتور معتبر نیست.' }, { status: 400 });
+    }
 
-    return NextResponse.json({
-      success: true,
-      message: 'تراکنش با موفقیت تایید و نوبت قطعی شد.'
-    });
+    const targetBooking = (db.bookings || []).find((b: any) => String(b.id) === externalOrderId);
+    if (!targetBooking || (targetBooking.tcart_invoice_id && String(targetBooking.tcart_invoice_id) !== invoiceId)) {
+      return NextResponse.json({ error: 'فاکتور با نوبت ثبت‌شده مطابقت ندارد.' }, { status: 404 });
+    }
 
+    const apiKey = String(db?.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
+    if (!apiKey) return NextResponse.json({ error: 'کلید API تیکارت تنظیم نشده است.' }, { status: 503 });
+    const invoice = await getTcartInvoice({ apiKey, callbackSecret }, invoiceId);
+    const confirmed = String(invoice.status || '').toLowerCase() === 'paid'
+      && String(invoice.external_order_id || '') === String(targetBooking.id)
+      && Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0) === Number(targetBooking.amount || 0);
+    if (!confirmed) return NextResponse.json({ error: 'وضعیت یا مبلغ فاکتور از تیکارت تأیید نشد.' }, { status: 409 });
+
+    await confirmBooking(db, targetBooking, String(invoice.tracking_code || body.tracking_code || targetBooking.ref_id || ''));
+    return NextResponse.json({ success: true, message: 'پرداخت معتبر تأیید و نوبت قطعی شد.' });
   } catch (err: any) {
     console.error('Payment callback error:', err);
-
-    return NextResponse.json(
-      { error: err.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: err.message || 'خطای پردازش callback' }, { status: 500 });
   }
 }
