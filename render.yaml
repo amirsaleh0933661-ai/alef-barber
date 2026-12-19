@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: alef-barber-bale-bot
+    runtime: node
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/bale/webhook
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://alef-barber-bale-bot.onrender.com
+      - key: BALE_BOT_TOKEN
+        sync: false
+      - key: BALE_OWNER_CHAT_ID
+        sync: false
+      - key: BALE_WEBHOOK_SECRET
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: TCART_API_KEY
+        sync: false
+      - key: TCART_CALLBACK_SECRET
+        sync: false
