@@ -122,6 +122,7 @@ function keyboard(role: Role) {
     [{ text: '✂️ خدمات من', callback_data: 'barber:services' }, { text: '🕒 شیفت‌ها', callback_data: 'barber:shifts' }],
     [{ text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }, { text: '🎟 تخفیف‌ها', callback_data: 'barber:discounts' }],
     [{ text: '👤 پروفایل من', callback_data: 'barber:profile' }, { text: '🧩 مدیریت مستقل در بله', callback_data: 'mg:home' }],
+    [{ text: '🔗 شناسه اتصال حساب', callback_data: 'mg:myid' }],
     [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   return { inline_keyboard: [
@@ -244,7 +245,7 @@ async function manageAction(token:string,chat:string,db:Obj,role:Role,op:Obj|und
  if(task==='salon'&&role==='owner'){return send(token,chat,'کدام اطلاعات سالن را می‌خواهی ویرایش کنی؟',{inline_keyboard:[[{text:'📞 تلفن',callback_data:'mg:salonfield:phone'},{text:'📍 آدرس',callback_data:'mg:salonfield:address'}],[{text:'📷 اینستاگرام',callback_data:'mg:salonfield:instagram'},{text:'🗺 لینک نقشه',callback_data:'mg:salonfield:map_url'}],[{text:'🏷 نام سالن',callback_data:'mg:salonfield:name'},{text:'↩️ بازگشت',callback_data:'mg:home'}]]});}
  if(task==='salonfield'&&role==='owner'){await setSession(chat,{mg:'salon_field_value',salon_field:p[2]});return send(token,chat,'مقدار جدید را وارد کن:');}
  if(task==='target'&&role==='owner'){const target=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(p[2])&&['barber','operator'].includes(String(x.role||'')));const ss=await getSession(chat);if(!target||!ss.mg_task)return send(token,chat,'آرایشگر پیدا نشد.',manageKeyboard(role));return manageStart(token,chat,db,role,target,ss.mg_task,Number(target.id));}
- if(['addservice','editservice','delservice','addshift','offday','delshift','adddiscount','deldiscount','addwork','delwork','profile','advance'].includes(task)){
+ if(['addservice','editservice','delservice','addshift','offday','delshift','adddiscount','deldiscount','addwork','delwork','profile','password','advance'].includes(task)){
   if(role==='owner'){const people=barberList(db);if(!people.length)return send(token,chat,'ابتدا آرایشگر اضافه کن.',manageKeyboard(role));await setSession(chat,{mg_task:task});return send(token,chat,'آرایشگر موردنظر را انتخاب کن:',{inline_keyboard:[...people.map((x:Obj)=>[{text:String(x.name),callback_data:'mg:target:'+x.id}]),[{text:'↩️ بازگشت',callback_data:'mg:home'}]]});}
   return manageStart(token,chat,db,role,op,task,own);
  }
@@ -275,6 +276,7 @@ async function manageStart(token:string,chat:string,db:Obj,role:Role,op:Obj|unde
 }
 
 async function action(token: string, chat: string, sender: string, db: Obj, role: Role, op: Obj | undefined, data: string) {
+  if(data==='mg:myid'&&role==='barber')return send(token,chat,'🔗 شناسه اتصال حساب بله شما:\n'+sender+'\n\nاین شناسه را برای مدیر سالن بفرست تا حساب شما به پنل متصل شود.',keyboard(role));
   if(data.startsWith('mg:')){if(role!=='owner'&&role!=='barber')return send(token,chat,'دسترسی مجاز نیست.');return manageAction(token,chat,db,role,op,data);}
   const ownId = Number(op?.id); const isOwner = role === 'owner';
   if (data === 'menu') return send(token, chat, menuText(role, op), keyboard(role));
