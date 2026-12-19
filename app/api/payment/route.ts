@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
+import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 import { verifyTcartSignature, getTcartInvoice } from '@/lib/tcart';
 
 const dbPath = path.join(process.cwd(), 'data.json');
@@ -26,7 +27,7 @@ async function getDb() {
   if (client) {
     try {
       const cached = await client.get('alef_barber_db');
-      if (cached) return JSON.parse(cached);
+      if (cached) return normalizeDbVersion(JSON.parse(cached));
     } catch (err) {
       console.error('Redis read error:', err);
       throw new Error('اتصال به پایگاه داده برقرار نشد.');
@@ -35,13 +36,13 @@ async function getDb() {
 
   try {
     if (fs.existsSync(dbPath)) {
-      return JSON.parse(fs.readFileSync(dbPath, 'utf8'));
+      return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
     }
   } catch (e) {
     console.error('Database read error:', e);
   }
 
-  return { bookings: [], operators: [], salon_info: {} };
+  return normalizeDbVersion({ bookings: [], operators: [], salon_info: {} });
 }
 
 async function saveDb(data: any) {
@@ -49,7 +50,7 @@ async function saveDb(data: any) {
 
   if (client) {
     try {
-      await client.set('alef_barber_db', JSON.stringify(data));
+      await saveVersionedDb(client, 'alef_barber_db', data);
       return;
     } catch (err) {
       console.error('Redis save error:', err);
@@ -58,6 +59,7 @@ async function saveDb(data: any) {
   }
 
   try {
+    data._version = Number(data._version || 0) + 1;
     fs.writeFileSync(
       dbPath,
       JSON.stringify(data, null, 2),
