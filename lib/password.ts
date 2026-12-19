@@ -9,7 +9,7 @@ export function isPasswordHash(value: string): boolean {
 
 export function hashPassword(password: string): string {
   const clean = String(password || '');
-  if (clean.length < 6 || clean.length > 256) throw new Error('رمز عبور باید بین ۶ تا ۲۵۶ نویسه باشد.');
+  if (!clean || clean.length > 256) throw new Error('رمز عبور معتبر نیست.');
   const salt = randomBytes(16).toString('hex');
   const derived = scryptSync(clean, salt, KEY_LENGTH);
   return `${HASH_PREFIX}$${salt}$${derived.toString('hex')}`;
