@@ -4,6 +4,8 @@ import path from 'path';
 import Redis from 'ioredis';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { readOperatorToken, safeOperator } from '@/lib/auth';
+import { hashPassword, verifyPassword } from '@/lib/password';
+import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 
 const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
@@ -51,21 +53,21 @@ async function getDb() {
   if (client) {
     try {
       const cached = await client.get('alef_barber_db');
-      if (cached) return JSON.parse(cached);
+      if (cached) return normalizeDbVersion(JSON.parse(cached));
     } catch (err) { throw new Error('اتصال به پایگاه داده برقرار نشد.'); }
   }
 
   try {
     if (fs.existsSync(dbPath)) {
-      return JSON.parse(fs.readFileSync(dbPath, 'utf8'));
+      return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
     }
   } catch (e) {}
 
-  return {
+  return normalizeDbVersion({
     operators: [], services: [], discounts: [], slots: [], bookings: [], shifts: [],
     intervals: [], current_theme: 'default', portfolios: [], off_days: [],
     salon_info: { name: 'سالن پیرایش الف', tcart_api_key: '', tcart_callback_secret: '', bale_bot_token: '' }
-  };
+  });
 }
 
 async function saveDb(data: any) {
@@ -73,12 +75,13 @@ async function saveDb(data: any) {
 
   if (client) {
     try {
-      await client.set('alef_barber_db', JSON.stringify(data));
+      await saveVersionedDb(client, 'alef_barber_db', data);
       return;
-    } catch (err) { throw new Error('ذخیره در پایگاه داده انجام نشد.'); }
+    } catch (err) { throw new Error(err instanceof Error ? err.message : 'ذخیره در پایگاه داده انجام نشد.'); }
   }
 
   try {
+    data._version = Number(data._version || 0) + 1;
     fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
   } catch (e) { throw new Error('ذخیره اطلاعات در فایل محلی انجام نشد.'); }
 }
@@ -246,6 +249,7 @@ export async function GET(req: Request) {
     return info;
   };
   const paidBookings = (db.bookings || []).filter((b: any) => b.payment_status === 'PAID');
+  const { _version: _dbVersion, ...publicDb } = db;
   const availabilityBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
 
   if (operatorView) {
@@ -261,7 +265,7 @@ export async function GET(req: Request) {
     const operators = (isOwner ? (db.operators || []) : [actor]).map((o: any) => safeOperator(o));
     const operatorBookings = (isOwner ? paidBookings : paidBookings.filter((b: any) => Number(b.operator_id) === opId)).map((b: any) => { const { customer_access_token: _access, payment_url: _paymentUrl, tcart_invoice_id: _invoice, ...safe } = b; return safe; });
     return NextResponse.json({
-      ...db,
+      ...publicDb,
       operators,
       bookings: operatorBookings,
       services: filterOwn(db.services || []),
@@ -284,7 +288,7 @@ export async function GET(req: Request) {
     end_time: b.end_time, duration: b.duration, payment_status: b.payment_status
   }));
   return NextResponse.json({
-    ...db,
+    ...publicDb,
     operators,
     bookings: publicSlotBookings,
     salon_info: safeSalonInfo(false)
@@ -341,7 +345,7 @@ export async function POST(req: Request) {
       const envOwnerMatch = developerUsername === String(process.env.SITE_OWNER_USERNAME || '').trim().toLowerCase()
         && developerPassword === String(process.env.SITE_OWNER_PASSWORD || '');
 
-      if ((!developer || developer.password !== developerPassword) && !envOwnerMatch) {
+      if ((!developer || !verifyPassword(developerPassword, String(developer.password || ''))) && !envOwnerMatch) {
         return NextResponse.json(
           {
             success: false,
@@ -617,6 +621,14 @@ export async function POST(req: Request) {
       }
 
       const target = db.bookings[idx];
+      if (body.action === 'cancel_booking_by_customer') {
+        const normalizePhone = (value: any) => String(value || '').replace(/[۰-۹]/g, (d: string) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d: string) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\\D/g, '');
+        const suppliedPhone = normalizePhone(body.customer_phone);
+        const storedPhone = normalizePhone(target.customer_phone);
+        if (!suppliedPhone || suppliedPhone.length < 10 || !storedPhone || suppliedPhone !== storedPhone) {
+          return NextResponse.json({ success: false, error: 'کد پیگیری یا شماره موبایل صحیح نیست.' }, { status: 404 });
+        }
+      }
 
       const op = (db.operators || []).find(
         (o: any) => o.id === target.operator_id
@@ -666,14 +678,23 @@ export async function POST(req: Request) {
 
     if (body.action === 'add_operator') {
       const { name, username, password, phone } = body;
+      const cleanName = String(name || '').trim();
+      const cleanUsername = String(username || '').trim().toLowerCase();
+      const cleanPassword = String(password || '').trim();
+      if (cleanName.length < 2 || cleanName.length > 80 || !/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername) || cleanPassword.length < 6 || cleanPassword.length > 100) {
+        return NextResponse.json({ success: false, error: 'نام، نام کاربری یا رمز عبور معتبر نیست. رمز باید حداقل ۶ نویسه باشد.' }, { status: 400 });
+      }
+      if ((db.operators || []).some((o: any) => String(o.username || '').toLowerCase() === cleanUsername)) {
+        return NextResponse.json({ success: false, error: 'این نام کاربری قبلاً ثبت شده است.' }, { status: 409 });
+      }
 
       db.operators = db.operators || [];
 
       const newOp = {
         id: Date.now(),
-        name: name.trim(),
-        username: username.trim().toLowerCase(),
-        password: password.trim(),
+        name: cleanName,
+        username: cleanUsername,
+        password: hashPassword(cleanPassword),
         phone: phone ? phone.trim() : '',
         instagram: '',
         min_advance_hours: 3,
@@ -687,7 +708,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: true,
-        operator: newOp
+        operator: safeOperator(newOp)
       });
     }
 
@@ -751,7 +772,7 @@ export async function POST(req: Request) {
 
         return NextResponse.json({
           success: true,
-          operator: op
+          operator: safeOperator(op)
         });
       }
 
@@ -948,8 +969,9 @@ export async function POST(req: Request) {
         (o: any) => o.id === Number(operator_id)
       );
 
-      if (op && op.password === old_password) {
-        op.password = new_password.trim();
+      if (String(new_password || '').trim().length < 6 || String(new_password || '').trim().length > 100) return NextResponse.json({ success: false, error: 'رمز جدید باید بین ۶ تا ۱۰۰ نویسه باشد.' }, { status: 400 });
+      if (op && verifyPassword(old_password, String(op.password || ''))) {
+        op.password = hashPassword(String(new_password).trim());
 
         await saveDb(db);
 
