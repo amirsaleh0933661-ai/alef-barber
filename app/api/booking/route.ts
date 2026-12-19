@@ -5,6 +5,7 @@ import Redis from 'ioredis';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { readOperatorToken, safeOperator } from '@/lib/auth';
 import { hashPassword, verifyPassword } from '@/lib/password';
+import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 
 const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
@@ -52,21 +53,21 @@ async function getDb() {
   if (client) {
     try {
       const cached = await client.get('alef_barber_db');
-      if (cached) return JSON.parse(cached);
+      if (cached) return normalizeDbVersion(JSON.parse(cached));
     } catch (err) { throw new Error('اتصال به پایگاه داده برقرار نشد.'); }
   }
 
   try {
     if (fs.existsSync(dbPath)) {
-      return JSON.parse(fs.readFileSync(dbPath, 'utf8'));
+      return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
     }
   } catch (e) {}
 
-  return {
+  return normalizeDbVersion({
     operators: [], services: [], discounts: [], slots: [], bookings: [], shifts: [],
     intervals: [], current_theme: 'default', portfolios: [], off_days: [],
     salon_info: { name: 'سالن پیرایش الف', tcart_api_key: '', tcart_callback_secret: '', bale_bot_token: '' }
-  };
+  });
 }
 
 async function saveDb(data: any) {
@@ -74,12 +75,13 @@ async function saveDb(data: any) {
 
   if (client) {
     try {
-      await client.set('alef_barber_db', JSON.stringify(data));
+      await saveVersionedDb(client, 'alef_barber_db', data);
       return;
-    } catch (err) { throw new Error('ذخیره در پایگاه داده انجام نشد.'); }
+    } catch (err) { throw new Error(err instanceof Error ? err.message : 'ذخیره در پایگاه داده انجام نشد.'); }
   }
 
   try {
+    data._version = Number(data._version || 0) + 1;
     fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
   } catch (e) { throw new Error('ذخیره اطلاعات در فایل محلی انجام نشد.'); }
 }
