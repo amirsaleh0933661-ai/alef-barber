@@ -4,6 +4,7 @@ import path from 'path';
 import Redis from 'ioredis';
 import { randomBytes, timingSafeEqual } from 'crypto';
 import { readOperatorToken, safeOperator } from '@/lib/auth';
+import { hashPassword, verifyPassword } from '@/lib/password';
 
 const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
@@ -341,7 +342,7 @@ export async function POST(req: Request) {
       const envOwnerMatch = developerUsername === String(process.env.SITE_OWNER_USERNAME || '').trim().toLowerCase()
         && developerPassword === String(process.env.SITE_OWNER_PASSWORD || '');
 
-      if ((!developer || developer.password !== developerPassword) && !envOwnerMatch) {
+      if ((!developer || !verifyPassword(developerPassword, String(developer.password || ''))) && !envOwnerMatch) {
         return NextResponse.json(
           {
             success: false,
@@ -617,6 +618,14 @@ export async function POST(req: Request) {
       }
 
       const target = db.bookings[idx];
+      if (body.action === 'cancel_booking_by_customer') {
+        const normalizePhone = (value: any) => String(value || '').replace(/[۰-۹]/g, (d: string) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d: string) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\\D/g, '');
+        const suppliedPhone = normalizePhone(body.customer_phone);
+        const storedPhone = normalizePhone(target.customer_phone);
+        if (!suppliedPhone || suppliedPhone.length < 10 || !storedPhone || suppliedPhone !== storedPhone) {
+          return NextResponse.json({ success: false, error: 'کد پیگیری یا شماره موبایل صحیح نیست.' }, { status: 404 });
+        }
+      }
 
       const op = (db.operators || []).find(
         (o: any) => o.id === target.operator_id
@@ -673,7 +682,7 @@ export async function POST(req: Request) {
         id: Date.now(),
         name: name.trim(),
         username: username.trim().toLowerCase(),
-        password: password.trim(),
+        password: hashPassword(password.trim()),
         phone: phone ? phone.trim() : '',
         instagram: '',
         min_advance_hours: 3,
@@ -687,7 +696,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: true,
-        operator: newOp
+        operator: safeOperator(newOp)
       });
     }
 
@@ -948,8 +957,8 @@ export async function POST(req: Request) {
         (o: any) => o.id === Number(operator_id)
       );
 
-      if (op && op.password === old_password) {
-        op.password = new_password.trim();
+      if (op && verifyPassword(old_password, String(op.password || ''))) {
+        op.password = hashPassword(new_password.trim());
 
         await saveDb(db);
 
