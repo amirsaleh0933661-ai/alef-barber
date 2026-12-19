@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
 import { createOperatorToken, operatorCookie, OPERATOR_COOKIE, readOperatorToken, safeOperator } from '@/lib/auth';
+import { hashPassword, isPasswordHash, verifyPassword } from '@/lib/password';
 
 export const runtime = 'nodejs';
 const DB_KEY = 'alef_barber_db';
@@ -54,7 +55,12 @@ export async function POST(request: Request) {
       operator = { id: 99, name: 'مدیر کل', username: configuredOwner, role: 'developer' };
     } else {
       const db = await getDb();
-      operator = (db.operators || []).find((x: any) => String(x.username || '').toLowerCase() === username && String(x.password || '') === password);
+      operator = (db.operators || []).find((x: any) => String(x.username || '').toLowerCase() === username);
+      if (!operator || !verifyPassword(password, String(operator.password || ''))) operator = undefined;
+      else if (!isPasswordHash(String(operator.password || ''))) {
+        operator.password = hashPassword(password);
+        await saveDb(db);
+      }
     }
     if (!operator) return NextResponse.json({ success: false, error: 'نام کاربری یا رمز عبور اشتباه است.' }, { status: 401 });
     const role = roleOf(operator);
