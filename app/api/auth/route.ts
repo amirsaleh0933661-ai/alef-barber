@@ -4,6 +4,7 @@ import path from 'path';
 import Redis from 'ioredis';
 import { createOperatorToken, operatorCookie, OPERATOR_COOKIE, readOperatorToken, safeOperator } from '@/lib/auth';
 import { hashPassword, isPasswordHash, verifyPassword } from '@/lib/password';
+import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 
 export const runtime = 'nodejs';
 const DB_KEY = 'alef_barber_db';
@@ -13,17 +14,18 @@ let client: Redis | null = null;
 function getRedis() { if (!client && redisUrl) client = new Redis(redisUrl, { maxRetriesPerRequest: 2, connectTimeout: 5000, lazyConnect: true }); return client; }
 async function getDb() {
   const r = getRedis();
-  if (r) { if (r.status === 'wait') await r.connect(); const raw = await r.get(DB_KEY); if (raw) return JSON.parse(raw); }
-  if (fs.existsSync(dbPath)) return JSON.parse(fs.readFileSync(dbPath, 'utf8'));
-  return { operators: [], salon_info: {} };
+  if (r) { if (r.status === 'wait') await r.connect(); const raw = await r.get(DB_KEY); if (raw) return normalizeDbVersion(JSON.parse(raw)); }
+  if (fs.existsSync(dbPath)) return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
+  return normalizeDbVersion({ operators: [], salon_info: {} });
 }
 async function saveDb(data: any) {
   const r = getRedis();
   if (r) {
     if (r.status === 'wait') await r.connect();
-    await r.set(DB_KEY, JSON.stringify(data));
+    await saveVersionedDb(r, DB_KEY, data);
     return;
   }
+  data._version = Number(data._version || 0) + 1;
   fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
 }
 const localLoginAttempts = new Map<string, { count: number; expiresAt: number }>();
