@@ -54,7 +54,7 @@ async function saveDb(data: any) {
       return;
     } catch (err) {
       console.error('Redis save error:', err);
-      throw new Error('ذخیره در پایگاه داده انجام نشد.');
+      throw new Error(err instanceof Error ? err.message : 'ذخیره در پایگاه داده انجام نشد.');
     }
   }
 
@@ -67,6 +67,7 @@ async function saveDb(data: any) {
     );
   } catch (e) {
     console.error('Database save error:', e);
+    throw new Error('ذخیره اطلاعات در فایل محلی انجام نشد.');
   }
 }
 
