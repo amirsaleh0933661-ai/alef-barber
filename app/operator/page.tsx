@@ -146,6 +146,7 @@ export default function OperatorPanel() {
   const [barberDiscountCode, setBarberDiscountCode] = useState('');
   const [barberDiscountType, setBarberDiscountType] = useState<'percent' | 'fixed'>('percent');
   const [barberDiscountValue, setBarberDiscountValue] = useState('15');
+  const [managedOperatorId, setManagedOperatorId] = useState('');
 
   const [editOpId, setEditOpId] = useState<number | null>(null);
   const [editOpPhone, setEditOpPhone] = useState('');
@@ -652,7 +653,7 @@ export default function OperatorPanel() {
         code: cleanCode,
         type: barberDiscountType,
         value: Number(barberDiscountValue),
-        operator_id: operator.id
+        operator_id: isDeveloper ? Number(managedOperatorId) : operator.id
       })
     });
 
@@ -867,13 +868,15 @@ export default function OperatorPanel() {
 
   const handleToggleOffDay = async () => {
     if (!operator) return;
+    const targetOperatorId = isDeveloper ? Number(managedOperatorId) : Number(operator.id);
+    if (!targetOperatorId) { showToast('ابتدا پرسنل موردنظر را انتخاب کنید.', 'error'); return; }
 
     const res = await fetch('/api/booking', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'toggle_off_day',
-        operator_id: operator.id,
+        operator_id: targetOperatorId,
         date: selectedDate
       })
     });
@@ -896,6 +899,8 @@ export default function OperatorPanel() {
     e.preventDefault();
 
     if (!operator) return;
+    const targetOperatorId = isDeveloper ? Number(managedOperatorId) : Number(operator.id);
+    if (!targetOperatorId) { showToast('ابتدا پرسنل موردنظر را انتخاب کنید.', 'error'); return; }
 
     if (newStart >= newEnd) {
       showToast('ساعت پایان باید بعد از ساعت شروع باشد!', 'error');
@@ -907,7 +912,7 @@ export default function OperatorPanel() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'add_interval',
-        operator_id: operator.id,
+        operator_id: targetOperatorId,
         date: selectedDate,
         start_time: newStart,
         end_time: newEnd
@@ -2044,6 +2049,96 @@ export default function OperatorPanel() {
                 ))}
             </div>
           </div>
+        </div>
+      )}
+
+
+      {/* مدیریت شیفت، تعطیلی و تخفیف پرسنل توسط برنامه‌نویس */}
+      {isDeveloper && activeTab === 'barbers_mgr' && (
+        <div className={` ${c.card} border p-5 rounded-3xl space-y-4`}>
+          <div className="flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-emerald-400" />
+            <div>
+              <h3 className="text-sm font-black">مدیریت شیفت، تعطیلی و تخفیف پرسنل</h3>
+              <p className={`text-[11px] ${c.muted}`}>تنظیمات برای آرایشگر یا اپراتور انتخاب‌شده</p>
+            </div>
+          </div>
+          <select value={managedOperatorId} onChange={(e) => setManagedOperatorId(e.target.value)} className={`w-full ${c.input} border text-xs p-3 rounded-xl`}>
+            <option value="">انتخاب پرسنل...</option>
+            {(db.operators || []).filter((o: any) => ['barber','operator'].includes(String(o.role || '').toLowerCase())).map((o: any) => (
+              <option key={o.id} value={String(o.id)}>{o.name} — @{o.username} ({o.role === 'operator' ? 'اپراتور' : 'آرایشگر'})</option>
+            ))}
+          </select>
+          {managedOperatorId && (() => {
+            const targetId = Number(managedOperatorId);
+            const target = (db.operators || []).find((o: any) => Number(o.id) === targetId);
+            const targetIntervals = (db.intervals || []).filter((x: any) => Number(x.operator_id) === targetId && x.date === selectedDate);
+            const targetOff = (db.off_days || []).some((x: any) => Number(x.operator_id) === targetId && x.date === selectedDate);
+            const targetDiscounts = (db.discounts || []).filter((x: any) => Number(x.operator_id) === targetId);
+            return (
+              <div className="space-y-4">
+                <div className={`p-3 ${c.innerCard} border rounded-xl space-y-2`}>
+                  <div className="text-xs font-bold">{target?.name || 'پرسنل انتخاب‌شده'}</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={`text-[10px] ${c.muted} block mb-1`}>تاریخ شمسی</label>
+                      <select value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className={`w-full ${c.input} border p-2 rounded-lg text-xs`}>
+                        {shamsiDays.map((d: any) => <option key={d.date} value={d.date}>{d.label}</option>)}
+                      </select>
+                    </div>
+                    <div className="flex items-end">
+                      <button type="button" onClick={handleToggleOffDay} className={`w-full p-2 rounded-lg text-xs font-bold ${targetOff ? 'bg-rose-600 text-white' : 'bg-slate-700 text-white'}`}>
+                        {targetOff ? 'لغو روز تعطیل' : 'ثبت روز تعطیل'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <form onSubmit={handleAddInterval} className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={`text-[10px] ${c.muted} block mb-1`}>شروع شیفت</label>
+                    <select value={newStart} onChange={(e) => setNewStart(e.target.value)} className={`w-full ${c.input} border p-2 rounded-lg text-xs`}>
+                      {timeOptions.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className={`text-[10px] ${c.muted} block mb-1`}>پایان شیفت</label>
+                    <select value={newEnd} onChange={(e) => setNewEnd(e.target.value)} className={`w-full ${c.input} border p-2 rounded-lg text-xs`}>
+                      {timeOptions.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </div>
+                  <button type="submit" className="col-span-2 bg-blue-600 text-white rounded-xl py-2.5 text-xs font-bold">ثبت شیفت برای این پرسنل</button>
+                </form>
+                <div className="space-y-1.5">
+                  <div className="text-xs font-bold">شیفت‌های ثبت‌شده در {selectedDate}</div>
+                  {targetIntervals.length ? targetIntervals.map((it: any) => (
+                    <div key={it.id} className={`flex justify-between items-center ${c.innerCard} border rounded-lg p-2 text-xs`}>
+                      <span>{it.start_time} تا {it.end_time}</span>
+                      <button type="button" onClick={() => handleDeleteInterval(it.id)} className="text-rose-500"><Trash2 className="w-4 h-4" /></button>
+                    </div>
+                  )) : <p className={`text-[11px] ${c.muted}`}>برای این تاریخ شیفتی ثبت نشده است.</p>}
+                </div>
+                <div className="border-t border-slate-700/50 pt-3 space-y-2">
+                  <h4 className="text-xs font-black text-amber-400">تعریف کد تخفیف برای {target?.name}</h4>
+                  <div className="flex gap-2">
+                    <input value={barberDiscountCode} onChange={(e) => setBarberDiscountCode(e.target.value.toUpperCase())} placeholder="کد تخفیف" className={`flex-1 min-w-0 ${c.input} border p-2.5 rounded-lg text-xs uppercase`} />
+                    <select value={barberDiscountType} onChange={(e) => setBarberDiscountType(e.target.value as 'percent' | 'fixed')} className={`${c.input} border p-2 rounded-lg text-xs`}>
+                      <option value="percent">درصدی</option><option value="fixed">تومانی</option>
+                    </select>
+                    <input type="number" min="1" value={barberDiscountValue} onChange={(e) => setBarberDiscountValue(e.target.value)} className={`w-20 ${c.input} border p-2 rounded-lg text-xs`} />
+                  </div>
+                  <button type="button" onClick={(e) => { e.preventDefault(); void handleBarberAddDiscount({ preventDefault: () => {} } as any); }} className="w-full bg-amber-500 text-slate-950 rounded-xl py-2.5 text-xs font-black">ثبت کد تخفیف برای پرسنل</button>
+                  <div className="space-y-1">
+                    {targetDiscounts.length ? targetDiscounts.map((d: any) => (
+                      <div key={d.code} className={`flex justify-between items-center ${c.innerCard} border rounded-lg p-2 text-xs`}>
+                        <span className="font-mono">{d.code} — {d.type === 'fixed' ? Number(d.value).toLocaleString('fa-IR') + ' تومان' : d.value + '٪'} | استفاده: {d.usage_count || 0}</span>
+                        <button type="button" onClick={() => handleDeleteDiscount(d.code)} className="text-rose-500"><Trash2 className="w-4 h-4" /></button>
+                      </div>
+                    )) : <p className={`text-[11px] ${c.muted}`}>کدی برای این پرسنل ثبت نشده است.</p>}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
