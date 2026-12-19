@@ -5,6 +5,7 @@ import Redis from 'ioredis';
 import { randomBytes } from 'crypto';
 import { createTcartInvoice, getTcartInvoice } from '@/lib/tcart';
 import { hashPassword, verifyPassword } from '@/lib/password';
+import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,18 +26,19 @@ function redis(): Redis | null {
 async function getDb(): Promise<Obj> {
   const r = redis();
   if (r) {
-    try { if (r.status === 'wait') await r.connect(); const raw = await r.get(DB_KEY); if (raw) return JSON.parse(raw); }
+    try { if (r.status === 'wait') await r.connect(); const raw = await r.get(DB_KEY); if (raw) return normalizeDbVersion(JSON.parse(raw)); }
     catch (e) { console.error('Bale DB read failed', e); throw new Error('اتصال به پایگاه داده برقرار نشد؛ عملیات متوقف شد تا اطلاعات اشتباه ذخیره نشود.'); }
   }
-  if (fs.existsSync(dbPath)) return JSON.parse(fs.readFileSync(dbPath, 'utf8'));
-  return { bookings: [], operators: [], services: [], portfolios: [], intervals: [], off_days: [], discounts: [], salon_info: {} };
+  if (fs.existsSync(dbPath)) return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
+  return normalizeDbVersion({ bookings: [], operators: [], services: [], portfolios: [], intervals: [], off_days: [], discounts: [], salon_info: {} });
 }
 async function saveDb(db: Obj) {
   const r = redis();
   if (r) {
-    try { if (r.status === 'wait') await r.connect(); await r.set(DB_KEY, JSON.stringify(db)); return; }
-    catch (e) { console.error('Bale DB write failed', e); throw new Error('ذخیره در پایگاه داده انجام نشد.'); }
+    try { if (r.status === 'wait') await r.connect(); await saveVersionedDb(r, DB_KEY, db); return; }
+    catch (e) { console.error('Bale DB write failed', e); throw new Error(e instanceof Error ? e.message : 'ذخیره در پایگاه داده انجام نشد.'); }
   }
+  db._version = Number(db._version || 0) + 1;
   fs.writeFileSync(dbPath, JSON.stringify(db, null, 2), 'utf8');
 }
 
