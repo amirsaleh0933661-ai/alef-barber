@@ -675,14 +675,23 @@ export async function POST(req: Request) {
 
     if (body.action === 'add_operator') {
       const { name, username, password, phone } = body;
+      const cleanName = String(name || '').trim();
+      const cleanUsername = String(username || '').trim().toLowerCase();
+      const cleanPassword = String(password || '').trim();
+      if (cleanName.length < 2 || cleanName.length > 80 || !/^[a-zA-Z0-9_]{3,30}$/.test(cleanUsername) || cleanPassword.length < 6 || cleanPassword.length > 100) {
+        return NextResponse.json({ success: false, error: 'نام، نام کاربری یا رمز عبور معتبر نیست. رمز باید حداقل ۶ نویسه باشد.' }, { status: 400 });
+      }
+      if ((db.operators || []).some((o: any) => String(o.username || '').toLowerCase() === cleanUsername)) {
+        return NextResponse.json({ success: false, error: 'این نام کاربری قبلاً ثبت شده است.' }, { status: 409 });
+      }
 
       db.operators = db.operators || [];
 
       const newOp = {
         id: Date.now(),
-        name: name.trim(),
-        username: username.trim().toLowerCase(),
-        password: hashPassword(password.trim()),
+        name: cleanName,
+        username: cleanUsername,
+        password: hashPassword(cleanPassword),
         phone: phone ? phone.trim() : '',
         instagram: '',
         min_advance_hours: 3,
@@ -957,8 +966,9 @@ export async function POST(req: Request) {
         (o: any) => o.id === Number(operator_id)
       );
 
+      if (String(new_password || '').trim().length < 6 || String(new_password || '').trim().length > 100) return NextResponse.json({ success: false, error: 'رمز جدید باید بین ۶ تا ۱۰۰ نویسه باشد.' }, { status: 400 });
       if (op && verifyPassword(old_password, String(op.password || ''))) {
-        op.password = hashPassword(new_password.trim());
+        op.password = hashPassword(String(new_password).trim());
 
         await saveDb(db);
 
