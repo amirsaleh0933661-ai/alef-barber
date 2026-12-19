@@ -129,7 +129,7 @@ function keyboard(role: Role) {
     [{ text: '📅 رزرو نوبت', callback_data: 'book:start' }, { text: '📋 نوبت‌های من', callback_data: 'customer:bookings' }],
     [{ text: '✂️ خدمات و قیمت‌ها', callback_data: 'public:services' }, { text: '💈 آرایشگران', callback_data: 'public:barbers' }],
     [{ text: '🔎 پیگیری نوبت', callback_data: 'customer:track' }, { text: '☎️ ارتباط با سالن', callback_data: 'public:contact' }],
-    [{ text: '🌐 رزرو از سایت', url: site }, { text: '❔ راهنما', callback_data: 'help' }]
+    [{ text: '📆 شروع رزرو در همین ربات', callback_data: 'book:start' }, { text: '❔ راهنما', callback_data: 'help' }]
   ] };
 }
 function menuText(role: Role, op?: Obj) {
@@ -271,7 +271,7 @@ async function manageStart(token:string,chat:string,db:Obj,role:Role,op:Obj|unde
  if(task==='addwork'){await setSession(chat,{mg_task:task,operator_id:target,mg:'work_title'});return send(token,chat,'عنوان نمونه‌کار را بنویس؛ سپس عکس را ارسال کن.');}
  if(task==='delwork'){const a=list('portfolios');return send(token,chat,a.length?'نمونه‌کار را انتخاب کن:':'نمونه‌کاری ثبت نشده.',{inline_keyboard:[...a.map((x:Obj)=>[{text:String(x.title||'نمونه‌کار'),callback_data:'mg:work:'+x.id}]),[{text:'↩️ بازگشت',callback_data:'mg:home'}]]});}
  if(task==='profile'){await setSession(chat,{mg_task:task,operator_id:target,mg:'profile_phone'});return send(token,chat,'شماره موبایل را وارد کن:');}
- if(task==='password'){await setSession(chat,{mg:'password_old'});return send(token,chat,'رمز فعلی حساب را وارد کن:');}
+ if(task==='password'){if(role==='owner'){const pass=randomBytes(9).toString('base64url');op!.password=hashPassword(pass);await saveDb(db);return send(token,chat,'🔐 رمز موقت جدید آرایشگر: '+pass+'\nاین رمز را امن و خصوصی به آرایشگر تحویل بده.',manageKeyboard(role));}await setSession(chat,{mg:'password_old'});return send(token,chat,'رمز فعلی حساب را وارد کن:');}
  if(task==='advance'){await setSession(chat,{mg_task:task,operator_id:target,mg:'advance'});return send(token,chat,'چند ساعت قبل از نوبت رزرو مجاز باشد؟ عدد ۰ تا ۱۶۸ را وارد کن:');}
 }
 
