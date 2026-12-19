@@ -115,13 +115,13 @@ function keyboard(role: Role) {
     [{ text: '🕒 شیفت‌ها و تعطیلات', callback_data: 'owner:shifts' }, { text: '🎟 تخفیف‌ها', callback_data: 'owner:discounts' }],
     [{ text: '🖼 نمونه‌کارها', callback_data: 'owner:portfolio' }, { text: '💳 وضعیت پرداخت‌ها', callback_data: 'owner:payments' }],
     [{ text: '🏢 اطلاعات سالن', callback_data: 'owner:info' }, { text: '⚙️ وضعیت سیستم', callback_data: 'owner:system' }],
-    [{ text: '🌐 پنل سایت', url: `${site}/operator` }, { text: '❔ راهنما', callback_data: 'help' }]
+    [{ text: '🧩 پنل مدیریت گرافیکی', url: `${site}/operator` }, { text: '❔ راهنما', callback_data: 'help' }]
   ] };
   if (role === 'barber') return { inline_keyboard: [
     [{ text: '📅 نوبت‌های من', callback_data: 'barber:bookings' }, { text: '📊 عملکرد من', callback_data: 'barber:stats' }],
     [{ text: '✂️ خدمات من', callback_data: 'barber:services' }, { text: '🕒 شیفت‌ها', callback_data: 'barber:shifts' }],
     [{ text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }, { text: '🎟 تخفیف‌ها', callback_data: 'barber:discounts' }],
-    [{ text: '👤 پروفایل من', callback_data: 'barber:profile' }, { text: '🌐 پنل سایت', url: `${site}/operator` }],
+    [{ text: '👤 پروفایل من', callback_data: 'barber:profile' }, { text: '🧩 مدیریت کامل و گرافیکی', url: `${site}/operator` }],
     [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   return { inline_keyboard: [
@@ -219,7 +219,7 @@ function bookingText(b: Obj, db: Obj) { const op = (db.operators || []).find((x:
 async function action(token: string, chat: string, sender: string, db: Obj, role: Role, op: Obj | undefined, data: string) {
   const ownId = Number(op?.id); const isOwner = role === 'owner';
   if (data === 'menu') return send(token, chat, menuText(role, op), keyboard(role));
-  if (data === 'help') return send(token, chat, role === 'owner' ? 'راهنمای مدیر کل:\n/addbarber نام|username|موبایل یا /addoperator نام|username|موبایل\n/editbarber username|نام|موبایل|اینستاگرام\n/delbarber username\n/setrole username barber یا operator\n/setchat username|شناسه‌بله\n/addservice username|عنوان|مدت|قیمت ، /editservice شناسه|عنوان|مدت|قیمت ، /delservice شناسه\n/addshift username|تاریخ|شروع|پایان ، /delshift شناسه\n/offday username|تاریخ ، /deloffday username|تاریخ\n/adddiscount username|کد|percent یا fixed|مقدار ، /deldiscount کد\n/addwork username|عنوان (سپس عکس) ، /delwork شناسه\n/setprofile username|تلفن|اینستاگرام ، /setadvance username|ساعت\n/confirm شناسه‌نوبت|کدپرداخت ، /cancelbooking کد ، /theme dark یا light\n/setinfo phone|مقدار یا address|مقدار و سایر فیلدها\n/resetbookings CONFIRM' : role === 'barber' ? 'راهنمای آرایشگر:\n/addservice عنوان|مدت‌زمان|قیمت\n/editservice شناسه|عنوان|مدت|قیمت\n/delservice شناسه\n/addshift تاریخ|شروع|پایان\n/delshift شناسه\n/offday تاریخ\n/deloffday تاریخ\n/adddiscount کد|percent یا fixed|مقدار\n/deldiscount کد\n/addwork عنوان (سپس تصویر را ارسال کن)\n/delwork شناسه\n/setprofile تلفن|اینستاگرام\n/changepassword رمزفعلی|رمزجدید\n/setadvance تعداد-ساعت' : 'راهنما: /book رزرو، /mybookings نوبت‌های من، /status کد پیگیری، /cancel کد پیگیری. برای بازگشت /menu را بفرست.');
+  if (data === 'help') return send(token, chat, role === 'owner' ? '👑 پنل مدیر کل\nبرای مدیریت آرایشگران، خدمات، شیفت‌ها، تعطیلات، تخفیف‌ها، نمونه‌کارها، پرداخت‌ها و تنظیمات سالن، دکمه «پنل مدیریت گرافیکی» را بزن. همه گزینه‌ها به‌صورت فرم و انتخابی در پنل سایت قرار دارند؛ نیازی به حفظ دستور یا شناسه نیست.' : role === 'barber' ? '💈 پنل آرایشگر\nبرای ثبت و ویرایش خدمات، شیفت و روز تعطیل، تخفیف، نمونه‌کار، اطلاعات شخصی و تنظیمات رزرو، دکمه «مدیریت کامل و گرافیکی» را بزن. همه موارد با فرم و دکمه انجام می‌شود و نیازی به نوشتن دستور نیست.' : 'برای رزرو نوبت از دکمه رزرو نوبت استفاده کن. برای دیدن نوبت‌ها و خدمات هم گزینه‌های منو را انتخاب کن.');
   if (data === 'public:services') { const rows = (db.services || []).map((s: Obj) => { const b = (db.operators || []).find((x: Obj) => Number(x.id) === Number(s.operator_id)); return `• ${s.title} — ${toman(s.price)} / ${s.duration || 30} دقیقه (${b?.name || 'آرایشگر'})`; }); return send(token, chat, rows.length ? `✂️ خدمات و تعرفه‌ها\n\n${rows.join('\n')}` : 'خدمتی ثبت نشده است.', keyboard(role)); }
   if (data === 'public:barbers') { const rows = barberList(db); return send(token, chat, rows.length ? `💈 آرایشگران\n\n${rows.map((x: Obj) => `• ${x.name}`).join('\n')}` : 'آرایشگری ثبت نشده است.', keyboard(role)); }
   if (data === 'public:contact') { const i = db.salon_info || {}; return send(token, chat, `☎️ ارتباط با سالن\nتلفن: ${i.phone || '-'}\nآدرس: ${i.address || '-'}\nاینستاگرام: ${i.instagram || '-'}\nنقشه: ${i.map_url || '-'}\n\n📌 قوانین مراجعه\n${i.arrival_rule || ''}\n${i.cancellation_rule || ''}`); }
@@ -373,7 +373,7 @@ async function processText(token: string, chat: string, sender: string, text: st
   if (text === '/resetbookings CONFIRM' && owner) { db.bookings = []; await saveDb(db); return send(token, chat, '⚠️ تمام نوبت‌ها حذف شدند. این عملیات قابل بازگشت نیست.'); }
   if (text === '/help') return action(token, chat, sender, db, role, op, 'help');
   if (text === '/myservices' && barber) return action(token, chat, sender, db, role, op, 'barber:services');
-  return send(token, chat, 'دستور شناخته نشد. برای دیدن امکانات /menu را بفرست.', keyboard(role));
+  return send(token, chat, role === 'barber' || role === 'owner' ? 'برای انجام کارها نیازی به نوشتن دستور نیست. از دکمه‌های منو استفاده کن و برای فرم‌های کامل، پنل گرافیکی را باز کن.' : 'این گزینه را از دکمه‌های منو انتخاب کن.', keyboard(role));
 }
 
 export async function GET() { return NextResponse.json({ ok: true, service: 'alef-barber-bale-webhook' }); }
