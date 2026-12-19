@@ -18,9 +18,10 @@ return currentVersion + 1
 `;
 
 export function normalizeDbVersion<T extends Record<string, any>>(data: T): T & { _version: number } {
-  const version = Number(data?._version ?? 0);
-  data._version = Number.isSafeInteger(version) && version >= 0 ? version : 0;
-  return data as T & { _version: number };
+  const record = data as Record<string, any>;
+  const version = Number(record._version ?? 0);
+  record._version = Number.isSafeInteger(version) && version >= 0 ? version : 0;
+  return record as T & { _version: number };
 }
 
 export async function saveVersionedDb(
