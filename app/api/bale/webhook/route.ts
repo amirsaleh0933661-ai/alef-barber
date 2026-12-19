@@ -9,6 +9,7 @@ import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+export const preferredRegion = 'fra1';
 
 const DB_KEY = 'alef_barber_db';
 const dbPath = path.join(process.cwd(), 'data.json');
@@ -108,7 +109,7 @@ function actorFor(db: Obj, senderId: string): { role: Role; operator?: Obj } {
   return { role: 'customer' };
 }
 function keyboard(role: Role) {
-  const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.onrender.com').replace(/\/$/, '');
+  const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
   if (role === 'owner') return { inline_keyboard: [
     [{ text: '📊 آمار کل سالن', callback_data: 'owner:stats' }, { text: '📅 همه نوبت‌ها', callback_data: 'owner:bookings' }],
     [{ text: '👥 مدیریت آرایشگران', callback_data: 'owner:staff' }, { text: '✂️ خدمات سالن', callback_data: 'owner:services' }],
@@ -435,7 +436,7 @@ async function processText(token: string, chat: string, sender: string, text: st
       const apiKey = String(latest.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
       if (!apiKey) { await clearSession(chat); return send(token, chat, 'درگاه پرداخت سالن تنظیم نشده است؛ نوبت برای جلوگیری از رزرو بدون پرداخت ثبت نشد. لطفاً با سالن تماس بگیر.'); }
       try {
-        const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.onrender.com').replace(/\/$/, '');
+        const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
         const invoice = await createTcartInvoice({ credentials: { apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, amountToman: amount, title: `رزرو سالن الف - ${barberOp?.name || ''}`, externalOrderId: bookingId, buyerRef: phone, returnUrl: `${site}/?payment_status=success&booking_id=${bookingId}`, callbackUrl: `${site}/api/payment`, expiresMinutes: 5 });
         booking.tcart_invoice_id = invoice.invoiceId; booking.ref_id = invoice.trackingCode || bookingId; booking.payment_url = invoice.paymentUrl; await saveDb(latest); await clearSession(chat);
         return send(token, chat, `✅ پیش‌فاکتور رزرو صادر شد\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\nبرای پرداخت، لینک زیر را باز کن. نوبت پس از تأیید درگاه قطعی می‌شود:\n${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🔄 بررسی وضعیت پرداخت', callback_data: `pay:check:${bookingId}` }], [{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
