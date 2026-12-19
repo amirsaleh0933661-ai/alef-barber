@@ -167,6 +167,7 @@ export default function BookingPage() {
 
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [cancelRefInput, setCancelRefInput] = useState('');
+  const [cancelPhoneInput, setCancelPhoneInput] = useState('');
   const [isCanceling, setIsCanceling] = useState(false);
   const [cancelSuccessData, setCancelSuccessData] = useState<any>(null);
 
@@ -474,7 +475,7 @@ export default function BookingPage() {
       const res = await fetch('/api/booking', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'cancel_booking_by_customer', code: cleanCode })
+        body: JSON.stringify({ action: 'cancel_booking_by_customer', code: cleanCode, customer_phone: cancelPhoneInput.trim() })
       });
       const result = await res.json();
       setIsCanceling(false);
@@ -895,11 +896,12 @@ export default function BookingPage() {
       {showCancelModal && (
         <div className="fixed inset-0 z-[120] bg-black/80 backdrop-blur-xl flex items-center justify-center p-4">
           <div className="max-w-md w-full bg-slate-900 border border-rose-500/30 text-white rounded-3xl p-6 shadow-2xl space-y-4 relative">
-            <button onClick={() => { setShowCancelModal(false); setCancelSuccessData(null); setCancelRefInput(''); }} className="absolute top-4 left-4 p-2 text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
+            <button onClick={() => { setShowCancelModal(false); setCancelSuccessData(null); setCancelRefInput(''); setCancelPhoneInput(''); }} className="absolute top-4 left-4 p-2 text-slate-400 hover:text-white"><X className="w-4 h-4" /></button>
             {!cancelSuccessData ? (
               <form onSubmit={handleCustomerCancelBooking} className="space-y-4">
                 <h3 className="text-sm font-black text-white">لغو نوبت رزرو شده</h3>
                 <input type="text" required placeholder="کد رهگیری (مثلاً TCO-...)" value={cancelRefInput} onChange={(e) => setCancelRefInput(e.target.value)} className="w-full bg-slate-950 border border-slate-700 text-white text-xs p-3 rounded-xl font-mono text-center uppercase focus:outline-none" />
+                <input type="tel" required inputMode="numeric" autoComplete="tel" placeholder="شماره موبایلی که هنگام رزرو ثبت کردی" value={cancelPhoneInput} onChange={(e) => setCancelPhoneInput(e.target.value)} className="w-full bg-slate-950 border border-slate-700 text-white text-xs p-3 rounded-xl text-center focus:outline-none" />
                 <button type="submit" disabled={isCanceling} className="w-full py-3 bg-rose-600 hover:bg-rose-500 text-white font-black rounded-xl text-xs transition">
                   {isCanceling ? 'در حال بررسی...' : 'استعلام و لغو نوبت'}
                 </button>
