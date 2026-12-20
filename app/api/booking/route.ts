@@ -150,6 +150,58 @@ async function sendBaleNotification(
   }
 }
 
+async function sendCustomerBaleConfirmation(db: any, booking: any): Promise<boolean> {
+  const token = String(db?.salon_info?.bale_bot_token || process.env.BALE_BOT_TOKEN || '').trim();
+  const chatId = String(booking.customer_chat_id || '').trim();
+  if (!token || !chatId) return false;
+
+  const salon = db.salon_info || {};
+  const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(booking.operator_id));
+  const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
+  const address = String(salon.address || '').trim();
+  const mapUrl = String(salon.map_url || '').trim();
+  const message = `🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+
+🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
+
+💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
+📅 تاریخ: ${booking.date || '-'}
+⏰ ساعت حضور: ${booking.start_time || '-'}
+🕒 پایان تقریبی: ${booking.end_time || '-'}
+✂️ خدمات: ${services}
+⏳ مدت زمان: ${booking.duration ? `${booking.duration} دقیقه` : 'طبق زمان‌بندی خدمات'}
+💰 مبلغ پرداخت‌شده: ${Number(booking.amount || 0).toLocaleString('fa-IR')} تومان
+🔖 کد پیگیری: ${booking.ref_id || booking.id}
+
+📌 نکات مهم پیش از مراجعه:
+۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
+۲) اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.
+۳) برای دریافت خدمات پس از ازدست‌رفتن نوبت، با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.
+۴) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
+۵) کد پیگیری را تا پایان مراجعه نگه دارید.
+
+${salon.arrival_rule ? `📍 توضیح سالن: ${String(salon.arrival_rule)}\n` : ''}${salon.cancellation_rule ? `📌 قوانین سالن: ${String(salon.cancellation_rule)}\n` : ''}${address ? `🏠 آدرس سالن: ${address}\n` : ''}${mapUrl ? `🗺 مسیر سالن: ${mapUrl}\n` : ''}
+منتظر دیدارتان هستیم ❤️`;
+
+  try {
+    const response = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: message }),
+      signal: AbortSignal.timeout(12000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.ok) {
+      console.error('Customer Bale confirmation failed:', result);
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error('Customer Bale confirmation request failed:', error);
+    return false;
+  }
+}
+
 /* ارسال اعلان آزمایشی بله */
 async function sendTestBaleNotification(
   db: any,
@@ -501,7 +553,8 @@ export async function POST(req: Request) {
         const callbackSecret = String(db?.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '').trim();
         if (apiKey) {
           try {
-            const invoice = await getTcartInvoice({ apiKey, callbackSecret }, String(booking.tcart_invoice_id));
+            const invoiceResponse = await getTcartInvoice({ apiKey, callbackSecret }, String(booking.tcart_invoice_id));
+            const invoice = invoiceResponse?.invoice || invoiceResponse?.data?.invoice || invoiceResponse?.data || invoiceResponse;
             const externalOrderId = String(invoice.external_order_id || '');
             const invoiceAmount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
             const isPaid = String(invoice.status || '').toLowerCase() === 'paid'
@@ -532,6 +585,14 @@ export async function POST(req: Request) {
           if (sent) {
             booking.notification_status = 'sent';
             booking.bale_notified_at = new Date().toISOString();
+            await saveDb(db);
+          }
+        }
+        // مسیر استعلام هر پنج‌ثانیه‌ای نیز باید همان پیام کامل مسیر callback را برای مشتری بفرستد.
+        if (booking.customer_chat_id && !booking.customer_bale_notified_at) {
+          const customerSent = await sendCustomerBaleConfirmation(db, booking);
+          if (customerSent) {
+            booking.customer_bale_notified_at = new Date().toISOString();
             await saveDb(db);
           }
         }
