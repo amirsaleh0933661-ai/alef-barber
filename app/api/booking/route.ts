@@ -344,7 +344,8 @@ export async function GET(req: Request) {
     ...publicDb,
     operators,
     bookings: publicSlotBookings,
-    salon_info: safeSalonInfo(false)
+    salon_info: safeSalonInfo(false),
+    bale_bot_username: String(process.env.BALE_BOT_USERNAME || db?.salon_info?.bale_bot_username || '').replace(/^@/, '').trim()
   }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
 }
 
@@ -1172,6 +1173,7 @@ export async function POST(req: Request) {
           duration: Number(total_duration),
           customer_name,
           customer_phone: String(customer_phone).replace(/[\s-]/g, ''),
+          customer_chat_id: String((db.customer_bale_links || []).find((x: any) => String(x.phone || '') === String(customer_phone).replace(/[\s-]/g, ''))?.chat_id || ''),
           services: selectedServices.map((s: any) => s.title),
           discount_applied: discount?.code || null,
           amount: expectedAmount,
