@@ -356,8 +356,9 @@ async function checkPayment(token: string, chat: string, sender: string, role: R
     const invoice = await getTcartInvoice({ apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, b.tcart_invoice_id);
     const external = String(invoice.external_order_id || ''); const amount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
     if (String(invoice.status || '').toLowerCase() === 'paid' && external === String(b.id) && amount === Number(b.amount)) {
-      b.payment_status = 'PAID'; b.paid_at = new Date().toISOString(); b.ref_id = String(invoice.tracking_code || b.ref_id || b.id);
-      if (b.discount_applied) { const discount = (latest.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === String(b.discount_applied).toUpperCase()); if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1; }
+      const firstConfirmation = !paid(b);
+      b.payment_status = 'PAID'; b.status = 'CONFIRMED'; b.paid_at = b.paid_at || new Date().toISOString(); b.confirmed_at = b.confirmed_at || b.paid_at; b.ref_id = String(invoice.tracking_code || b.ref_id || b.id);
+      if (firstConfirmation && b.discount_applied) { const discount = (latest.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === String(b.discount_applied).toUpperCase()); if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1; }
       const barber = (latest.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id));
       if (barber?.bale_chat_id && !b.bale_notified_at) { try { await send(token, String(barber.bale_chat_id), `🔔 پرداخت نوبت تأیید شد\nمشتری: ${b.customer_name}\nتاریخ: ${b.date} | ساعت: ${b.start_time}\nخدمات: ${(b.services || []).join('، ')}\nمبلغ: ${toman(b.amount)}`); b.bale_notified_at = new Date().toISOString(); b.notification_status = 'sent'; } catch { b.notification_status = 'failed'; } }
       await saveDb(latest);
@@ -439,7 +440,7 @@ async function processText(token: string, chat: string, sender: string, text: st
         const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
         const invoice = await createTcartInvoice({ credentials: { apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, amountToman: amount, title: `رزرو سالن الف - ${barberOp?.name || ''}`, externalOrderId: bookingId, buyerRef: phone, returnUrl: `${site}/?payment_status=success&booking_id=${bookingId}`, callbackUrl: `${site}/api/payment`, expiresMinutes: 5 });
         booking.tcart_invoice_id = invoice.invoiceId; booking.ref_id = invoice.trackingCode || bookingId; booking.payment_url = invoice.paymentUrl; await saveDb(latest); await clearSession(chat);
-        return send(token, chat, `🧾 پیش‌فاکتور رزرو شما آماده است\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\nبرای پرداخت روی لینک زیر بزن. پس از تأیید درگاه، نوبت به‌صورت خودکار قطعی می‌شود و پیام تأیید برایت ارسال خواهد شد؛ نیازی به زدن دکمه بررسی پرداخت نیست.\n\n💳 ${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
+        return send(token, chat, `🧾 پیش‌فاکتور رزرو شما آماده است\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\nبرای پرداخت روی لینک زیر بزن. پس از پرداخت، دکمه «بررسی وضعیت پرداخت» را بزن؛ وضعیت از خود درگاه استعلام می‌شود.\n\n💳 ${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🔄 بررسی وضعیت پرداخت', callback_data: `pay:check:${booking.id}` }], [{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
       } catch (e: any) { await clearSession(chat); return send(token, chat, `صدور فاکتور ناموفق بود و نوبت ذخیره نشد.\n${e.message || 'خطای نامشخص'}`); }
     
     } finally { await releaseLock(); }
