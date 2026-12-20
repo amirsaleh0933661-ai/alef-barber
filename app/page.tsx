@@ -161,6 +161,7 @@ export default function BookingPage() {
   
   const [customInvoice, setCustomInvoice] = useState<any | null>(null);
   const [receipt, setReceipt] = useState<any | null>(null);
+  const [baleLinkLoading, setBaleLinkLoading] = useState(false);
   const [copiedNote, setCopiedNote] = useState(false);
   const [isSavingReceipt, setIsSavingReceipt] = useState(false);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
@@ -527,6 +528,29 @@ export default function BookingPage() {
     navigator.clipboard.writeText(text);
     setCopiedNote(true);
     setTimeout(() => setCopiedNote(false), 2500);
+  };
+
+  const connectReceiptToBale = async () => {
+    if (!receipt?.id || !receipt?.bale_link_access_token) {
+      showToast('برای این رسید امکان ساخت لینک اتصال وجود ندارد؛ لطفاً وضعیت پرداخت را دوباره بررسی کن.', 'error');
+      return;
+    }
+    setBaleLinkLoading(true);
+    try {
+      const res = await fetch('/api/booking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'create_bale_link', booking_id: receipt.id, access_token: receipt.bale_link_access_token })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success || !data.url) throw new Error(data.error || 'ساخت لینک اتصال ناموفق بود.');
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+      showToast('ربات بله باز شد؛ Start را بزن تا یادآوری نوبتت فعال شود.', 'success');
+    } catch (error: any) {
+      showToast(error?.message || 'اتصال به ربات بله انجام نشد.', 'error');
+    } finally {
+      setBaleLinkLoading(false);
+    }
   };
 
   const downloadReceiptScreenshot = () => {
@@ -913,6 +937,12 @@ export default function BookingPage() {
               <Download className="w-4 h-4" />
               {isSavingReceipt ? 'در حال آماده‌سازی تصویر...' : 'ذخیره تصویر رسید (اسکرین‌شات)'}
             </button>
+
+            <button type="button" onClick={connectReceiptToBale} disabled={baleLinkLoading} className="w-full py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white rounded-xl text-xs font-black transition flex items-center justify-center gap-2">
+              <MessageCircle className="w-4 h-4" />
+              {baleLinkLoading ? 'در حال اتصال...' : 'فعال‌سازی یادآوری و پیگیری در بله'}
+            </button>
+            <p className="text-[10px] text-slate-400 leading-5">با انتخاب این گزینه، ربات الف به همین رزرو متصل می‌شود و یادآوری یک ساعت قبل و اطلاعات پیگیری را در بله دریافت می‌کنی.</p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button onClick={copyAppointmentText} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
