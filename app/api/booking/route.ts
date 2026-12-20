@@ -42,6 +42,18 @@ function timeToMins(t: string): number {
   return h * 60 + m;
 }
 
+function normalizeIranPhone(value: any): string {
+  let phone = String(value || '')
+    .replace(/[۰-۹]/g, (d: string) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d: string) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/[^\d+]/g, '')
+    .replace(/^\+/, '');
+  if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
+  else if (phone.startsWith('98')) phone = '0' + phone.slice(2);
+  else if (phone.startsWith('9') && phone.length === 10) phone = '0' + phone;
+  return /^09\d{9}$/.test(phone) ? phone : phone.replace(/\D/g, '');
+}
+
 function minsToTime(m: number): string {
   const h = Math.floor(m / 60);
   const min = m % 60;
@@ -600,6 +612,11 @@ export async function POST(req: Request) {
       }
 
       if (String(booking.payment_status || '').toUpperCase() === 'PAID') {
+        if (!booking.customer_chat_id) {
+          const normalizedPhone = normalizeIranPhone(booking.customer_phone);
+          const link = (db.customer_bale_links || []).find((x: any) => normalizeIranPhone(x.phone) === normalizedPhone);
+          if (link?.chat_id) booking.customer_chat_id = String(link.chat_id);
+        }
         if (booking.notification_status !== 'sent') {
           const sent = await sendBaleNotification(db, booking.operator_id, booking);
           if (sent) {
@@ -650,11 +667,18 @@ export async function POST(req: Request) {
           });
         }
 
+        const wasAlreadyPaid = String(booking.payment_status || '').toUpperCase() === 'PAID';
         booking.payment_status = 'PAID';
-        booking.paid_at = new Date().toISOString();
+        booking.status = 'CONFIRMED';
+        booking.paid_at = booking.paid_at || new Date().toISOString();
         booking.ref_id = cleanRef;
+        if (!booking.customer_chat_id) {
+          const normalizedPhone = normalizeIranPhone(booking.customer_phone);
+          const link = (db.customer_bale_links || []).find((x: any) => normalizeIranPhone(x.phone) === normalizedPhone);
+          if (link?.chat_id) booking.customer_chat_id = String(link.chat_id);
+        }
 
-        if (booking.discount_applied) {
+        if (!wasAlreadyPaid && booking.discount_applied) {
           db.discounts = db.discounts || [];
 
           const disc = db.discounts.find(
@@ -666,7 +690,8 @@ export async function POST(req: Request) {
           }
         }
 
-        const sent = await sendBaleNotification(db, booking.operator_id, booking);
+        const wasAlreadyPaid = String(booking.payment_status || '').toUpperCase() === 'PAID';
+        const sent = booking.notification_status === 'sent' ? true : await sendBaleNotification(db, booking.operator_id, booking);
         if (sent) {
           booking.notification_status = 'sent';
           booking.bale_notified_at = new Date().toISOString();
@@ -675,10 +700,17 @@ export async function POST(req: Request) {
         }
 
         await saveDb(db);
+        if (booking.customer_chat_id && !booking.customer_bale_notified_at) {
+          const customerSent = await sendCustomerBaleConfirmation(db, booking);
+          if (customerSent) {
+            booking.customer_bale_notified_at = new Date().toISOString();
+            await saveDb(db);
+          }
+        }
 
         return NextResponse.json({
           success: true,
-          booking
+          booking: { ...booking, customer_bale_notification_pending: Boolean(booking.customer_chat_id && !booking.customer_bale_notified_at) }
         });
       }
 
@@ -1162,6 +1194,8 @@ export async function POST(req: Request) {
         if (isOff || !inShift || conflict) return NextResponse.json({ success: false, error: 'این ساعت در برنامه آرایشگر آزاد نیست؛ لطفاً زمان دیگری انتخاب کنید.' }, { status: 409 });
         if ((db.bookings || []).some((b: any) => String(b.id) === String(booking_id))) return NextResponse.json({ success: false, error: 'شناسه رزرو تکراری است؛ دوباره تلاش کنید.' }, { status: 409 });
         const barberName = op.name || 'آرایشگر';
+        const normalizedCustomerPhone = normalizeIranPhone(customer_phone);
+        const linkedCustomerChatId = String((db.customer_bale_links || []).find((x: any) => normalizeIranPhone(x.phone) === normalizedCustomerPhone)?.chat_id || '');
 
         const pendingBooking: any = {
           id: booking_id,
