@@ -181,7 +181,7 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
               const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(booking.operator_id));
               const salon = db.salon_info || {};
               const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
-              const arrivalRule = String(salon.arrival_rule || 'لطفاً حداقل ۱۵ دقیقه زودتر در سالن حضور داشته باشید.');
+              const arrivalRule = `لطفاً حداقل ۱۵ دقیقه زودتر در سالن حضور داشته باشید.${salon.arrival_rule ? ` ${String(salon.arrival_rule)}` : ''}`;
               const lateRule = 'در صورت گذشتن زمان نوبت به‌دلیل تأخیر، سالن مسئولیتی در قبال حفظ نوبت یا جابه‌جایی برنامه‌های بعدی ندارد؛ لطفاً در صورت تأخیر، پیش از مراجعه با آرایشگر خود هماهنگ کنید.';
               const address = String(salon.address || '').trim();
               const mapUrl = String(salon.map_url || '').trim();
