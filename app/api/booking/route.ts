@@ -6,6 +6,7 @@ import { randomBytes, timingSafeEqual } from 'crypto';
 import { readOperatorToken, safeOperator } from '@/lib/auth';
 import { hashPassword, verifyPassword } from '@/lib/password';
 import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
+import { getTcartInvoice } from '@/lib/tcart';
 
 const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
@@ -494,7 +495,38 @@ export async function POST(req: Request) {
         return NextResponse.json({ found: false }, { status: 404 });
       }
 
-      if (booking.payment_status === 'PAID') {
+      // اگر callback درگاه به هر دلیل نرسیده باشد، وضعیت را مستقیماً از تیکارت استعلام می‌کنیم.
+      if (String(booking.payment_status || '').toUpperCase() !== 'PAID' && booking.tcart_invoice_id) {
+        const apiKey = String(db?.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
+        const callbackSecret = String(db?.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '').trim();
+        if (apiKey) {
+          try {
+            const invoice = await getTcartInvoice({ apiKey, callbackSecret }, String(booking.tcart_invoice_id));
+            const externalOrderId = String(invoice.external_order_id || '');
+            const invoiceAmount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
+            const isPaid = String(invoice.status || '').toLowerCase() === 'paid'
+              && externalOrderId === String(booking.id)
+              && invoiceAmount === Number(booking.amount || 0);
+            if (isPaid) {
+              const firstConfirmation = String(booking.payment_status || '').toUpperCase() !== 'PAID';
+              booking.payment_status = 'PAID';
+              booking.status = 'CONFIRMED';
+              booking.paid_at = booking.paid_at || new Date().toISOString();
+              booking.confirmed_at = booking.confirmed_at || booking.paid_at;
+              booking.ref_id = String(invoice.tracking_code || booking.ref_id || booking.id);
+              if (firstConfirmation && booking.discount_applied) {
+                const discount = (db.discounts || []).find((d: any) => String(d.code).toUpperCase() === String(booking.discount_applied).toUpperCase());
+                if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1;
+              }
+              await saveDb(db);
+            }
+          } catch (error) {
+            console.error('TCart polling verification failed:', error);
+          }
+        }
+      }
+
+      if (String(booking.payment_status || '').toUpperCase() === 'PAID') {
         if (booking.notification_status !== 'sent') {
           const sent = await sendBaleNotification(db, booking.operator_id, booking);
           if (sent) {
@@ -503,19 +535,11 @@ export async function POST(req: Request) {
             await saveDb(db);
           }
         }
-
         const { customer_access_token: _access, ...publicBooking } = booking;
-        return NextResponse.json({
-          found: true,
-          paid: true,
-          booking: publicBooking
-        });
+        return NextResponse.json({ found: true, paid: true, booking: publicBooking });
       }
 
-      return NextResponse.json({
-        found: true,
-        paid: false
-      });
+      return NextResponse.json({ found: true, paid: false });
     }
 
     /* =========================================
