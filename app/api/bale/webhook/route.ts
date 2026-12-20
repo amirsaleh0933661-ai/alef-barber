@@ -91,6 +91,52 @@ async function sendPhotoData(token: string, chat: string | number, dataUri: stri
   const res = await fetch(`https://tapi.bale.ai/bot${token}/sendPhoto`, { method: 'POST', body: form, signal: AbortSignal.timeout(20000) });
   const result = await res.json().catch(() => ({})); return Boolean(res.ok && result?.ok);
 }
+
+function customerConfirmationText(booking: Obj, db: Obj) {
+  const salon = db.salon_info || {};
+  const operator = (db.operators || []).find((item: Obj) => Number(item.id) === Number(booking.operator_id));
+  const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
+  const address = String(salon.address || '').trim();
+  const mapUrl = String(salon.map_url || '').trim();
+  return \`سلام \${booking.customer_name || 'دوست عزیز'} 🌿
+این ربات رسمی سالن پیرایش الف است.
+
+🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+
+🌿 از انتخاب سالن \${salon.name || 'الف'} سپاسگزاریم.
+
+💈 آرایشگر: \${operator?.name || booking.operator_name || '-'}
+📅 تاریخ: \${booking.date || '-'}
+⏰ ساعت حضور: \${booking.start_time || '-'}
+🕒 پایان تقریبی: \${booking.end_time || '-'}
+✂️ خدمات: \${services}
+⏳ مدت زمان: \${booking.duration ? \`\${booking.duration} دقیقه\` : 'طبق زمان‌بندی خدمات'}
+💰 مبلغ پرداخت‌شده: \${toman(booking.amount)}
+🔖 کد پیگیری: \${booking.ref_id || booking.id}
+
+📌 نکات مهم پیش از مراجعه:
+۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
+۲) اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.
+۳) برای دریافت خدمات پس از ازدست‌رفتن نوبت، با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.
+۴) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
+۵) کد پیگیری را تا پایان مراجعه نگه دارید.
+
+\${salon.arrival_rule ? \`📍 توضیح سالن: \${String(salon.arrival_rule)}\\n\` : ''}\${salon.cancellation_rule ? \`📌 قوانین سالن: \${String(salon.cancellation_rule)}\\n\` : ''}\${address ? \`🏠 آدرس سالن: \${address}\\n\` : ''}\${mapUrl ? \`🗺 مسیر سالن: \${mapUrl}\\n\` : ''}
+منتظر دیدارتان هستیم ❤️\`;
+}
+async function sendPendingCustomerConfirmation(token: string, chat: string, sender: string, db: Obj) {
+  const booking = (db.bookings || []).find((item: Obj) =>
+    String(item.customer_chat_id || '') === sender &&
+    paid(item) &&
+    !item.customer_bale_notified_at
+  );
+  if (!booking) return false;
+  await send(token, chat, customerConfirmationText(booking, db), keyboard('customer'));
+  booking.customer_bale_notified_at = new Date().toISOString();
+  await saveDb(db);
+  return true;
+}
+
 function toman(n: any) { return `${Number(n || 0).toLocaleString('fa-IR')} تومان`; }
 function toMins(v: string) { const [h, m] = String(v || '0:0').split(':').map(Number); return h * 60 + m; }
 function toTime(v: number) { return `${String(Math.floor(v / 60)).padStart(2, '0')}:${String(v % 60).padStart(2, '0')}`; }
@@ -425,46 +471,29 @@ async function processText(token: string, chat: string, sender: string, text: st
     booking.customer_bale_linked_at = new Date().toISOString();
     delete booking.bale_link_code;
     delete booking.bale_link_expires_at;
-    const salon = db.salon_info || {};
-    const operator = (db.operators || []).find((item: Obj) => Number(item.id) === Number(booking.operator_id));
-    const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
-    const address = String(salon.address || '').trim();
-    const mapUrl = String(salon.map_url || '').trim();
-    const confirmationMessage = `سلام ${booking.customer_name || 'دوست عزیز'} 🌿
-این ربات رسمی سالن پیرایش الف است.
-
-🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
-
-🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
-
-💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
-📅 تاریخ: ${booking.date || '-'}
-⏰ ساعت حضور: ${booking.start_time || '-'}
-🕒 پایان تقریبی: ${booking.end_time || '-'}
-✂️ خدمات: ${services}
-⏳ مدت زمان: ${booking.duration ? `${booking.duration} دقیقه` : 'طبق زمان‌بندی خدمات'}
-💰 مبلغ پرداخت‌شده: ${toman(booking.amount)} تومان
-🔖 کد پیگیری: ${booking.ref_id || booking.id}
-
-📌 نکات مهم پیش از مراجعه:
-۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
-۲) اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.
-۳) برای دریافت خدمات پس از ازدست‌رفتن نوبت، با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.
-۴) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
-۵) کد پیگیری را تا پایان مراجعه نگه دارید.
-
-${salon.arrival_rule ? `📍 توضیح سالن: ${String(salon.arrival_rule)}\n` : ''}${salon.cancellation_rule ? `📌 قوانین سالن: ${String(salon.cancellation_rule)}\n` : ''}${address ? `🏠 آدرس سالن: ${address}\n` : ''}${mapUrl ? `🗺 مسیر سالن: ${mapUrl}\n` : ''}
-منتظر دیدارتان هستیم ❤️`;
+    const confirmationMessage = customerConfirmationText(booking, db);
     await saveDb(db);
     await clearSession(chat);
-    const sent = await send(token, chat, confirmationMessage, keyboard('customer'));
-    if (sent && !booking.customer_bale_notified_at) {
+    try {
+      await send(token, chat, confirmationMessage, keyboard('customer'));
       booking.customer_bale_notified_at = new Date().toISOString();
       await saveDb(db);
+      return NextResponse.json({ ok: true });
+    } catch (error) {
+      console.error('Customer confirmation on Bale link failed; kept pending for retry:', error);
+      return send(token, chat, 'حساب بله به نوبت متصل شد، اما ارسال رسید با مشکل موقت روبه‌رو شد. دستور /start را دوباره بفرست تا پیام تأیید مجدداً ارسال شود.');
     }
-    return sent;
   }
-  if (text === '/start' || text === '/menu') { await clearSession(chat); return send(token, chat, menuText(role, op), keyboard(role)); }
+  if (text === '/start' || text === '/menu') {
+    await clearSession(chat);
+    if (role === 'customer') {
+      try {
+        const resent = await sendPendingCustomerConfirmation(token, chat, sender, db);
+        if (resent) return send(token, chat, 'رسید تأیید پرداخت و اطلاعات نوبت دوباره ارسال شد.', keyboard('customer'));
+      } catch (error) { console.error('Pending customer confirmation retry failed:', error); }
+    }
+    return send(token, chat, menuText(role, op), keyboard(role));
+  }
   if (text === '/book' || text === '/reserve') return showBarberMenu(token, chat, db);
   if (text === '/mybookings') { const rows = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender); return send(token, chat, rows.length ? rows.map((b: Obj) => bookingText(b, db)).join('\n\n') : 'نوبتی به حساب بله شما متصل نیست. کد پیگیری را با /status ارسال کن.'); }
   if (text.startsWith('/status ')) { const code = text.slice(8).trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.'); if (barber && Number(b.operator_id) !== ownId) return send(token, chat, '⛔ اجازه مشاهده این نوبت را ندارید.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
