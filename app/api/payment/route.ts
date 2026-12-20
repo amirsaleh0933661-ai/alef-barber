@@ -83,11 +83,12 @@ async function sendBaleNotification(db: any, booking: any) {
         Number(o.id) === Number(booking.operator_id)
     );
 
-    const chatId = String(
-      operator?.bale_chat_id || ''
-    ).trim();
+    const chatIds = [...new Set([
+      String(operator?.bale_chat_id || '').trim(),
+      String(process.env.BALE_OWNER_CHAT_ID || '').trim()
+    ].filter(Boolean))];
 
-    if (!token || !chatId) {
+    if (!token || !chatIds.length) {
       console.log(
         'Bale notification skipped: token or chat ID missing'
       );
@@ -106,33 +107,31 @@ async function sendBaleNotification(db: any, booking: any) {
 
 ✅ پرداخت با موفقیت تأیید شد.`;
 
-    const response = await fetch(
-      `https://tapi.bale.ai/bot${token}/sendMessage`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: message
-        }),
-        signal: AbortSignal.timeout(10000)
+    let allSent = true;
+    for (const chatId of chatIds) {
+      try {
+        const response = await fetch(
+          `https://tapi.bale.ai/bot${token}/sendMessage`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, text: message }),
+            signal: AbortSignal.timeout(12000)
+          }
+        );
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.ok) {
+          allSent = false;
+          console.error('Bale API error:', result);
+        }
+      } catch (error) {
+        allSent = false;
+        console.error('Bale notification request failed:', error);
       }
-    );
-
-    const result = await response.json();
-
-    if (!response.ok || !result.ok) {
-      console.error('Bale API error:', result);
-      return false;
     }
 
-    console.log(
-      `Bale notification sent for booking ${booking.id}`
-    );
-
-    return true;
+    console.log(`Bale notification result for booking ${booking.id}: ${allSent}`);
+    return allSent;
 
   } catch (error) {
     console.error('Bale notification error:', error);
@@ -145,6 +144,9 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
   const wasAlreadyPaid = booking.payment_status === 'PAID';
 
   booking.payment_status = 'PAID';
+  booking.status = 'CONFIRMED';
+  booking.paid_at = booking.paid_at || new Date().toISOString();
+  booking.confirmed_at = booking.confirmed_at || booking.paid_at;
   if (!wasAlreadyPaid && booking.discount_applied) {
     const discount = (db.discounts || []).find((d: any) => String(d.code).toUpperCase() === String(booking.discount_applied).toUpperCase());
     if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1;
