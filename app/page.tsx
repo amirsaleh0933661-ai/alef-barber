@@ -1229,7 +1229,7 @@ export default function BookingPage() {
                   <span className={`block text-[10px] leading-5 mt-1 ${c.muted}`}>رسید پرداخت، تأیید قطعی نوبت و یادآوری‌ها را در بله دریافت کن. بعد از باز شدن ربات، دکمه «اشتراک‌گذاری شماره تماس من» را بزن؛ این کار فقط یک‌بار لازم است.</span>
                 </span>
               </label>
-              {db.bale_bot_username ? <a href={`https://ble.ir/${String(db.bale_bot_username).replace(/^@/, '')}`} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />ورود به ربات بله و اشتراک مخاطب <ExternalLink className="w-3 h-3" /></a> : <p className="text-[10px] text-amber-500">نام کاربری ربات بله هنوز در تنظیمات سرور ثبت نشده است.</p>}
+              {connectBale && (db.bale_bot_username ? <a href={`https://ble.ir/${String(db.bale_bot_username).replace(/^@/, '')}`} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />ورود به ربات بله و اشتراک مخاطب <ExternalLink className="w-3 h-3" /></a> : <p className="text-[10px] text-amber-500">نام کاربری ربات بله هنوز در تنظیمات سرور ثبت نشده است.</p>)}
             </div>
 
             <div className={`border-t pt-3 space-y-1.5 text-xs ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
