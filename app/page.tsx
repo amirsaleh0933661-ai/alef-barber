@@ -535,6 +535,7 @@ export default function BookingPage() {
       showToast('برای این رسید امکان ساخت لینک اتصال وجود ندارد؛ لطفاً وضعیت پرداخت را دوباره بررسی کن.', 'error');
       return;
     }
+    const baleWindow = window.open('about:blank', '_blank');
     setBaleLinkLoading(true);
     try {
       const res = await fetch('/api/booking', {
@@ -544,9 +545,11 @@ export default function BookingPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.success || !data.url) throw new Error(data.error || 'ساخت لینک اتصال ناموفق بود.');
-      window.open(data.url, '_blank', 'noopener,noreferrer');
+      if (baleWindow) { baleWindow.opener = null; baleWindow.location.href = data.url; }
+      else window.location.href = data.url;
       showToast('ربات بله باز شد؛ Start را بزن تا یادآوری نوبتت فعال شود.', 'success');
     } catch (error: any) {
+      if (baleWindow && !baleWindow.closed) baleWindow.close();
       showToast(error?.message || 'اتصال به ربات بله انجام نشد.', 'error');
     } finally {
       setBaleLinkLoading(false);
