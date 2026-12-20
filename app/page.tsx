@@ -263,7 +263,7 @@ export default function BookingPage() {
         loadData();
         return true;
       }
-      if (manual) showToast('هنوز تأیید نهایی از درگاه دریافت نشده؛ چند ثانیه دیگر دوباره بررسی می‌کنیم.', 'info');
+      if (manual) showToast('هنوز تأیید نهایی از درگاه دریافت نشده؛ چند ثانیه دیگر دوباره بررسی می‌کنیم.', 'error');
       return false;
     } catch (error) {
       if (manual) showToast('ارتباط برای استعلام پرداخت برقرار نشد؛ دوباره تلاش کنید.', 'error');
