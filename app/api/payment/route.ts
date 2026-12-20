@@ -182,7 +182,7 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
               const salon = db.salon_info || {};
               const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
               const arrivalRule = `لطفاً حداقل ۱۵ دقیقه زودتر در سالن حضور داشته باشید.${salon.arrival_rule ? ` ${String(salon.arrival_rule)}` : ''}`;
-              const lateRule = 'در صورت گذشتن زمان نوبت به‌دلیل تأخیر، سالن مسئولیتی در قبال حفظ نوبت یا جابه‌جایی برنامه‌های بعدی ندارد؛ لطفاً در صورت تأخیر، پیش از مراجعه با آرایشگر خود هماهنگ کنید.';
+              const lateRule = 'اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد. برای دریافت خدمات باید با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.';
               const address = String(salon.address || '').trim();
               const mapUrl = String(salon.map_url || '').trim();
               return `🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
