@@ -616,7 +616,7 @@ export async function POST(req: Request) {
           }
         }
         const { customer_access_token: _access, ...publicBooking } = booking;
-        return NextResponse.json({ found: true, paid: true, booking: publicBooking });
+        return NextResponse.json({ found: true, paid: true, booking: { ...publicBooking, bale_link_access_token: _access || '' } });
       }
 
       return NextResponse.json({ found: true, paid: false });
