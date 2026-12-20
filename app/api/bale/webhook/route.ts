@@ -616,17 +616,14 @@ export async function POST(request: Request) {
       const ownerId = contact.user_id === undefined ? '' : String(contact.user_id);
       if (session.step !== 'customer_link_phone' && session.step !== 'contact_or_name' && session.step !== 'phone') return NextResponse.json({ ok: true });
       if (ownerId && ownerId !== sender) { await send(token, chat, 'لطفاً فقط شماره تماس خودت را از طریق دکمه اشتراک‌گذاری ارسال کن.'); return NextResponse.json({ ok: true }); }
-      let phone = String(contact.phone_number || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
-      if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
-      else if (phone.startsWith('98')) phone = '0' + phone.slice(2);
-      else if (phone.startsWith('9') && phone.length === 10) phone = '0' + phone;
+      const phone = normalizeIranPhone(contact.phone_number);
       if (!/^09\d{9}$/.test(phone)) { await send(token, chat, 'شماره ارسال‌شده معتبر نیست؛ لطفاً شماره را دستی با 09 وارد کن.'); return NextResponse.json({ ok: true }); }
       if (session.step === 'customer_link_phone') {
         db.customer_bale_links = Array.isArray(db.customer_bale_links) ? db.customer_bale_links : [];
         const existingLink = db.customer_bale_links.find((x: Obj) => normalizeIranPhone(x.phone) === phone);
         if (existingLink) { existingLink.chat_id = sender; existingLink.updated_at = new Date().toISOString(); }
         else db.customer_bale_links.push({ phone, chat_id: sender, created_at: new Date().toISOString() });
-        const matched = (db.bookings || []).filter((x: Obj) => String(x.customer_phone || '').replace(/[\s-]/g, '') === phone && !['CANCELLED', 'CANCELED'].includes(String(x.status || '').toUpperCase()));
+        const matched = (db.bookings || []).filter((x: Obj) => normalizeIranPhone(x.customer_phone) === phone && !['CANCELLED', 'CANCELED'].includes(String(x.status || '').toUpperCase()));
         for (const booking of matched) booking.customer_chat_id = sender;
         await saveDb(db);
         await clearSession(chat);
