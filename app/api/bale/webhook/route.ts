@@ -511,6 +511,8 @@ async function processText(token: string, chat: string, sender: string, text: st
         const resent = await sendPendingCustomerConfirmation(token, chat, sender, db);
         if (resent) return send(token, chat, 'رسید تأیید پرداخت و اطلاعات نوبت دوباره ارسال شد.', keyboard('customer'));
       } catch (error) { console.error('Pending customer confirmation retry failed:', error); }
+      await setSession(chat, { step: 'customer_link_phone' });
+      return send(token, chat, '🤖 ربات رسمی سالن پیرایش الف\n\nبرای اتصال حساب بله به نوبت‌ها، دریافت رسید پرداخت و یادآوری خودکار، دکمه «اشتراک‌گذاری شماره تماس» را بزن. فقط شماره‌ای را ارسال کن که هنگام رزرو در سایت وارد می‌کنی.\n\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: 'ادامه بدون اتصال شماره' }]], resize_keyboard: true, one_time_keyboard: true });
     }
     return send(token, chat, menuText(role, op), keyboard(role));
   }
@@ -605,13 +607,31 @@ export async function POST(request: Request) {
       const session = await getSession(chat);
       const contact = message.contact;
       const ownerId = contact.user_id === undefined ? '' : String(contact.user_id);
-      if (session.step !== 'contact_or_name' && session.step !== 'phone') return NextResponse.json({ ok: true });
+      if (session.step !== 'customer_link_phone' && session.step !== 'contact_or_name' && session.step !== 'phone') return NextResponse.json({ ok: true });
       if (ownerId && ownerId !== sender) { await send(token, chat, 'لطفاً فقط شماره تماس خودت را از طریق دکمه اشتراک‌گذاری ارسال کن.'); return NextResponse.json({ ok: true }); }
       let phone = String(contact.phone_number || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
       if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
       else if (phone.startsWith('98')) phone = '0' + phone.slice(2);
       else if (phone.startsWith('9') && phone.length === 10) phone = '0' + phone;
       if (!/^09\d{9}$/.test(phone)) { await send(token, chat, 'شماره ارسال‌شده معتبر نیست؛ لطفاً شماره را دستی با 09 وارد کن.'); return NextResponse.json({ ok: true }); }
+      if (session.step === 'customer_link_phone') {
+        db.customer_bale_links = Array.isArray(db.customer_bale_links) ? db.customer_bale_links : [];
+        const existingLink = db.customer_bale_links.find((x: Obj) => String(x.phone || '') === phone);
+        if (existingLink) { existingLink.chat_id = sender; existingLink.updated_at = new Date().toISOString(); }
+        else db.customer_bale_links.push({ phone, chat_id: sender, created_at: new Date().toISOString() });
+        const matched = (db.bookings || []).filter((x: Obj) => String(x.customer_phone || '').replace(/[\s-]/g, '') === phone && !['CANCELLED', 'CANCELED'].includes(String(x.status || '').toUpperCase()));
+        for (const booking of matched) booking.customer_chat_id = sender;
+        await saveDb(db);
+        await clearSession(chat);
+        const paidMatches = matched.filter((x: Obj) => paid(x) && !x.customer_bale_notified_at);
+        for (const booking of paidMatches) {
+          try { await send(token, chat, customerConfirmationText(booking, db), keyboard('customer')); booking.customer_bale_notified_at = new Date().toISOString(); }
+          catch (error) { console.error('Bale contact-link confirmation failed:', error); }
+        }
+        await saveDb(db);
+        const messageText = paidMatches.length ? '✅ شماره تماس با موفقیت متصل شد و رسید نوبت پرداخت‌شده برایت ارسال شد. از این پس رسیدها و یادآوری‌های نوبت را همین‌جا دریافت می‌کنی.' : matched.length ? '✅ شماره تماس متصل شد. نوبت‌های در انتظار پرداخت هم به این حساب وصل شدند؛ پس از تأیید پرداخت، رسید به‌صورت خودکار همین‌جا ارسال می‌شود.' : '✅ شماره تماس ثبت و به حساب بله متصل شد. از این پس اگر در سایت با همین شماره نوبت رزرو کنی، رسید و یادآوری‌ها به همین گفت‌وگو ارسال می‌شود.';
+        return send(token, chat, messageText, keyboard('customer'));
+      }
       const sharedName = [contact.first_name, contact.last_name].filter(Boolean).join(' ').trim();
       if (sharedName.length >= 3) session.customer_name = sharedName;
       if (!session.customer_name || session.customer_name.length < 3) { session.step = 'name'; await setSession(chat, session); await send(token, chat, 'شماره دریافت شد. لطفاً نام و نام خانوادگی را وارد کن:'); return NextResponse.json({ ok: true }); }
@@ -619,6 +639,7 @@ export async function POST(request: Request) {
       await setSession(chat, session);
       text = phone;
     }
+    if (text === 'ادامه بدون اتصال شماره') { await clearSession(chat); return send(token, chat, menuText(actor.role, actor.operator), keyboard(actor.role)); }
     if (!text) return NextResponse.json({ ok: true });
     await processText(token, chat, sender, text, db, actor.role, actor.operator, request);
     return NextResponse.json({ ok: true });
