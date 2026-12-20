@@ -527,6 +527,25 @@ export async function POST(req: Request) {
       );
     }
 
+    /* اتصال امن نوبت سایت به حساب بله مشتری */
+    if (body.action === 'create_bale_link') {
+      const booking = (db.bookings || []).find((b: any) => String(b.id) === String(body.booking_id));
+      if (!booking) return NextResponse.json({ success: false, error: 'نوبت پیدا نشد.' }, { status: 404 });
+      const receivedAccess = String(body.access_token || '');
+      const storedAccess = String(booking.customer_access_token || '');
+      if (!receivedAccess || !storedAccess) return NextResponse.json({ success: false, error: 'دسترسی معتبر نیست.' }, { status: 404 });
+      const a = Buffer.from(receivedAccess); const b = Buffer.from(storedAccess);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) return NextResponse.json({ success: false, error: 'دسترسی معتبر نیست.' }, { status: 404 });
+      if (String(booking.payment_status || '').toUpperCase() !== 'PAID') return NextResponse.json({ success: false, error: 'ابتدا پرداخت نوبت باید تأیید شود.' }, { status: 409 });
+      const username = String(process.env.BALE_BOT_USERNAME || db?.salon_info?.bale_bot_username || '').replace(/^@/, '').trim();
+      if (!username || !/^[a-zA-Z0-9_]{5,32}$/.test(username)) return NextResponse.json({ success: false, error: 'نام کاربری ربات بله تنظیم نشده است.' }, { status: 503 });
+      const linkCode = randomBytes(18).toString('hex');
+      booking.bale_link_code = linkCode;
+      booking.bale_link_expires_at = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      await saveDb(db);
+      return NextResponse.json({ success: true, url: `https://ble.ir/${username}?start=link_${linkCode}` });
+    }
+
     /* =========================================
        بررسی وضعیت پرداخت خودکار
     ========================================= */
