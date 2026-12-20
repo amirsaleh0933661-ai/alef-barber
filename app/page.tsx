@@ -237,6 +237,25 @@ export default function BookingPage() {
     setCurrentTotalMins(n.getHours() * 60 + n.getMinutes());
     loadData();
 
+    // بازیابی فاکتور در صورت برگشت مشتری از درگاه یا بارگذاری دوباره صفحه
+    try {
+      const savedPayment = sessionStorage.getItem('alef_pending_payment');
+      if (savedPayment) {
+        const pending = JSON.parse(savedPayment);
+        const returnedBookingId = new URLSearchParams(window.location.search).get('booking_id');
+        const matchesReturn = !returnedBookingId || String(pending.booking_id) === String(returnedBookingId);
+        const notExpired = !pending.expires_at || new Date(pending.expires_at).getTime() > Date.now();
+        if (pending?.booking_id && pending?.access_token && matchesReturn && notExpired) {
+          setCustomInvoice(pending);
+        } else if (!notExpired || (returnedBookingId && !matchesReturn)) {
+          sessionStorage.removeItem('alef_pending_payment');
+        }
+      }
+    } catch (error) {
+      console.error('Could not restore pending payment:', error);
+      sessionStorage.removeItem('alef_pending_payment');
+    }
+
     return () => {
       if (installTimer) window.clearTimeout(installTimer);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
@@ -263,6 +282,7 @@ export default function BookingPage() {
       if (data.found && data.paid && data.booking) {
         setReceipt(data.booking);
         setCustomInvoice(null);
+        try { sessionStorage.removeItem('alef_pending_payment'); } catch {}
         showToast('پرداخت با موفقیت تأیید شد و نوبت قطعی است ✓', 'success');
         void loadData();
         return true;
@@ -289,14 +309,21 @@ export default function BookingPage() {
         await checkCurrentPayment(false, invoice);
       } finally {
         checking = false;
-        if (!stopped) timer = setTimeout(poll, 5000);
+        if (!stopped) timer = setTimeout(poll, 3000);
       }
     };
-    // اولین استعلام بلافاصله انجام می‌شود؛ سپس هر پنج ثانیه تا تأیید پرداخت.
+    // اولین استعلام فوری است؛ سپس هر سه ثانیه و هنگام بازگشت کاربر به صفحه.
     void poll();
+    const refreshOnReturn = () => {
+      if (!document.hidden) void poll();
+    };
+    document.addEventListener('visibilitychange', refreshOnReturn);
+    window.addEventListener('focus', refreshOnReturn);
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+      window.removeEventListener('focus', refreshOnReturn);
     };
   }, [customInvoice]);
 
@@ -484,8 +511,12 @@ export default function BookingPage() {
       setIsSubmitting(false);
 
       if (result.success && result.card_number) {
-        setCustomInvoice({ ...result, booking_id: bookingId });
-        showToast('فاکتور پرداخت صادر شد.', 'success');
+        const pendingInvoice = { ...result, booking_id: bookingId };
+        setCustomInvoice(pendingInvoice);
+        try { sessionStorage.setItem('alef_pending_payment', JSON.stringify(pendingInvoice)); } catch (error) {
+          console.error('Could not save pending payment:', error);
+        }
+        showToast('فاکتور پرداخت صادر شد؛ پس از تأیید درگاه، رسید به‌صورت خودکار نمایش داده می‌شود.', 'success');
       } else {
         showToast(result.error || 'خطا در صدور فاکتور', 'error');
       }
@@ -792,7 +823,7 @@ export default function BookingPage() {
               <h3 className="text-xs font-bold text-slate-300 mt-2">کد پیگیری فاکتور: <span className="font-mono text-white font-black">{customInvoice.tracking_code}</span></h3>
             </div>
 
-            <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت پرداخت به پایان رسید.', 'error'); setCustomInvoice(null); }} />
+            <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت پرداخت به پایان رسید.', 'error'); setCustomInvoice(null); try { sessionStorage.removeItem('alef_pending_payment'); } catch {} }} />
 
             <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 text-center space-y-2.5">
               <div className="space-y-1">
@@ -839,7 +870,7 @@ export default function BookingPage() {
             <button onClick={() => { void checkCurrentPayment(true); }} className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-black transition flex items-center justify-center gap-2">
               <RefreshCw className="w-4 h-4" /> بررسی وضعیت پرداخت
             </button>
-            <p className="text-[10px] text-slate-400 text-center">استعلام خودکار هر ۵ ثانیه انجام می‌شود؛ با این دکمه هم می‌توانید دستی بررسی کنید.</p>
+            <p className="text-[10px] text-slate-400 text-center">وضعیت پرداخت به‌صورت خودکار بررسی می‌شود؛ پس از تأیید درگاه، رسید موفقیت بدون نیاز به کلیک نمایش داده خواهد شد.</p>
             <button onClick={() => setCustomInvoice(null)} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition">
               بستن صفحه پرداخت
             </button>
@@ -856,7 +887,8 @@ export default function BookingPage() {
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-base font-black text-white">پرداخت تایید شد و نوبت قطعی گردید! 🎉</h3>
+              <h3 className="text-lg font-black text-white">پرداخت با موفقیت تأیید شد!</h3>
+              <p className="text-xs text-emerald-300 font-black">نوبت شما با موفقیت قطعی و ثبت نهایی شد ✓</p>
               <p className="text-[11px] text-emerald-300 font-bold">
                 {getFirstName(receipt.customer_name)} عزیز، نوبت شما در {salon.name || 'سالن پیرایش الف'} ثبت نهایی شد.
               </p>
