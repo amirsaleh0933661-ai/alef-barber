@@ -157,6 +157,7 @@ export default function BookingPage() {
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [connectBale, setConnectBale] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   const [customInvoice, setCustomInvoice] = useState<any | null>(null);
@@ -973,11 +974,12 @@ export default function BookingPage() {
               {isSavingReceipt ? 'در حال آماده‌سازی تصویر...' : 'ذخیره تصویر رسید (اسکرین‌شات)'}
             </button>
 
+            {db.bale_bot_username && <a href={`https://ble.ir/${String(db.bale_bot_username).replace(/^@/, '')}`} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 bg-sky-900/70 hover:bg-sky-800 text-sky-100 border border-sky-500/30 rounded-xl text-xs font-black transition flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />ورود به ربات بله و اشتراک‌گذاری مخاطب</a>}
             <button type="button" onClick={connectReceiptToBale} disabled={baleLinkLoading} className="w-full py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white rounded-xl text-xs font-black transition flex items-center justify-center gap-2">
               <MessageCircle className="w-4 h-4" />
               {baleLinkLoading ? 'در حال اتصال...' : 'ارسال پیام تأیید و اتصال به بله'}
             </button>
-            <p className="text-[10px] text-slate-400 leading-5">برای اینکه پیام کامل تأیید نوبت و یادآوری‌ها در بله ارسال شود، یک‌بار حساب بله‌ات را به این رزرو وصل کن. شماره موبایل به‌تنهایی برای پیدا کردن حساب بله کافی نیست؛ بعد از باز شدن ربات، حتماً Start را بزن.</p>
+            <p className="text-[10px] text-slate-400 leading-5">برای دریافت خودکار رسید و یادآوری‌ها، ربات رسمی بله را باز کن و دکمه «اشتراک‌گذاری شماره تماس من» را بزن. با تطبیق شماره‌ای که هنگام رزرو وارد کردی، این نوبت و رزروهای بعدی به حساب بله وصل می‌شوند.</p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button onClick={copyAppointmentText} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
@@ -1217,6 +1219,17 @@ export default function BookingPage() {
             <div className="space-y-3">
               <input type="text" required placeholder="نام و نام خانوادگی" value={name} onChange={(e) => setName(e.target.value)} className={`w-full ${c.input} border text-xs p-3 rounded-xl focus:outline-none`} />
               <input type="tel" required inputMode="numeric" maxLength={11} placeholder="شماره موبایل (۰۹۱۲...)" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 11))} className={`w-full ${c.input} border text-xs p-3 rounded-xl font-mono text-center tracking-widest focus:outline-none`} />
+            </div>
+
+            <div className={`rounded-2xl border p-3 space-y-2 ${isDark ? 'border-sky-500/30 bg-sky-500/[0.07]' : 'border-sky-200 bg-sky-50'}`}>
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" checked={connectBale} onChange={(e) => setConnectBale(e.target.checked)} className="mt-1 accent-sky-500" />
+                <span className="min-w-0">
+                  <span className={`block text-xs font-black ${c.text}`}>🤖 اتصال به ربات رسمی بله الف باربر</span>
+                  <span className={`block text-[10px] leading-5 mt-1 ${c.muted}`}>رسید پرداخت، تأیید قطعی نوبت و یادآوری‌ها را در بله دریافت کن. بعد از باز شدن ربات، دکمه «اشتراک‌گذاری شماره تماس من» را بزن؛ این کار فقط یک‌بار لازم است.</span>
+                </span>
+              </label>
+              {db.bale_bot_username ? <a href={`https://ble.ir/${String(db.bale_bot_username).replace(/^@/, '')}`} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />ورود به ربات بله و اشتراک مخاطب <ExternalLink className="w-3 h-3" /></a> : <p className="text-[10px] text-amber-500">نام کاربری ربات بله هنوز در تنظیمات سرور ثبت نشده است.</p>}
             </div>
 
             <div className={`border-t pt-3 space-y-1.5 text-xs ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
