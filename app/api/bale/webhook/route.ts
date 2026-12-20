@@ -425,9 +425,44 @@ async function processText(token: string, chat: string, sender: string, text: st
     booking.customer_bale_linked_at = new Date().toISOString();
     delete booking.bale_link_code;
     delete booking.bale_link_expires_at;
+    const salon = db.salon_info || {};
+    const operator = (db.operators || []).find((item: Obj) => Number(item.id) === Number(booking.operator_id));
+    const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
+    const address = String(salon.address || '').trim();
+    const mapUrl = String(salon.map_url || '').trim();
+    const confirmationMessage = \`سلام \${booking.customer_name || 'دوست عزیز'} 🌿
+این ربات رسمی سالن پیرایش الف است.
+
+🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+
+🌿 از انتخاب سالن \${salon.name || 'الف'} سپاسگزاریم.
+
+💈 آرایشگر: \${operator?.name || booking.operator_name || '-'}
+📅 تاریخ: \${booking.date || '-'}
+⏰ ساعت حضور: \${booking.start_time || '-'}
+🕒 پایان تقریبی: \${booking.end_time || '-'}
+✂️ خدمات: \${services}
+⏳ مدت زمان: \${booking.duration ? \`\${booking.duration} دقیقه\` : 'طبق زمان‌بندی خدمات'}
+💰 مبلغ پرداخت‌شده: \${toman(booking.amount)} تومان
+🔖 کد پیگیری: \${booking.ref_id || booking.id}
+
+📌 نکات مهم پیش از مراجعه:
+۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
+۲) اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.
+۳) برای دریافت خدمات پس از ازدست‌رفتن نوبت، با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.
+۴) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
+۵) کد پیگیری را تا پایان مراجعه نگه دارید.
+
+\${salon.arrival_rule ? \`📍 توضیح سالن: \${String(salon.arrival_rule)}\\n\` : ''}\${salon.cancellation_rule ? \`📌 قوانین سالن: \${String(salon.cancellation_rule)}\\n\` : ''}\${address ? \`🏠 آدرس سالن: \${address}\\n\` : ''}\${mapUrl ? \`🗺 مسیر سالن: \${mapUrl}\\n\` : ''}
+منتظر دیدارتان هستیم ❤️\`;
     await saveDb(db);
     await clearSession(chat);
-    return send(token, chat, `سلام ${booking.customer_name || 'دوست عزیز'} 🌿\nاین ربات رسمی سالن پیرایش الف است.\n\nرزرو سایتت با موفقیت به حساب بله متصل شد. از این به بعد تأیید رزرو، یادآوری یک ساعت قبل و پیگیری نوبت را همین‌جا دریافت می‌کنی.\n\n${bookingText(booking, db)}\n\nبرای مشاهده و پیگیری نوبت‌ها از دکمه «نوبت‌های من» استفاده کن.`, keyboard('customer'));
+    const sent = await send(token, chat, confirmationMessage, keyboard('customer'));
+    if (sent && !booking.customer_bale_notified_at) {
+      booking.customer_bale_notified_at = new Date().toISOString();
+      await saveDb(db);
+    }
+    return sent;
   }
   if (text === '/start' || text === '/menu') { await clearSession(chat); return send(token, chat, menuText(role, op), keyboard(role)); }
   if (text === '/book' || text === '/reserve') return showBarberMenu(token, chat, db);
