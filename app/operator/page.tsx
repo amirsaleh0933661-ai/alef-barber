@@ -2733,7 +2733,7 @@ export default function OperatorPanel() {
                       </div>
 
                       <div className={`text-[11px] ${c.muted} font-mono mt-1`}>
-                        تماس: {b.customer_phone}
+                        تماس: <a href={b.customer_phone ? `tel:${String(b.customer_phone).replace(/[^+\d]/g, '')}` : undefined} className="text-sky-500 hover:text-sky-400 underline underline-offset-2" onClick={(event) => { if (!b.customer_phone) event.preventDefault(); }}>{b.customer_phone || 'شماره ثبت نشده'}</a>
                       </div>
 
                       <div className={`text-[10px] ${c.muted} mt-0.5`}>
