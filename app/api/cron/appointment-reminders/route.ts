@@ -82,6 +82,12 @@ export async function GET(request: Request) {
   const token = String(process.env.BALE_BOT_TOKEN || db?.salon_info?.bale_bot_token || '').trim();
   if (!token) return NextResponse.json({ ok: false, error: 'Bale token is not configured' }, { status: 503 });
   const now = Date.now();
+  const lockClient = redis();
+  if (lockClient) {
+    if (lockClient.status === 'wait') await lockClient.connect();
+    const lock = await lockClient.set('alef_appointment_reminder_cron_lock', String(now), 'EX', 240, 'NX');
+    if (lock !== 'OK') return NextResponse.json({ ok: true, skipped: 'another reminder run is active' });
+  }
   let sent = 0, skipped = 0, failed = 0;
   const dateCache = new Map<string, string | null>();
   for (const booking of (db.bookings || [])) {
@@ -102,5 +108,6 @@ export async function GET(request: Request) {
     }
   }
   if (sent || failed) await saveDb(db);
+  if (lockClient) { try { await lockClient.del('alef_appointment_reminder_cron_lock'); } catch (error) { console.error('Reminder cron lock release failed:', error); } }
   return NextResponse.json({ ok: true, sent, skipped, failed });
 }
