@@ -54,6 +54,14 @@ function normalizeIranPhone(value: any): string {
   return /^09\d{9}$/.test(phone) ? phone : phone.replace(/\D/g, '');
 }
 
+function resolveCustomerChatIdForBooking(db: any, booking: any): string {
+  if (String(booking.customer_chat_id || '').trim()) return String(booking.customer_chat_id).trim();
+  const phone = normalizeIranPhone(booking.customer_phone);
+  const link = (db.customer_bale_links || []).find((x: any) => normalizeIranPhone(x.phone) === phone);
+  if (link?.chat_id) booking.customer_chat_id = String(link.chat_id);
+  return String(booking.customer_chat_id || '');
+}
+
 function minsToTime(m: number): string {
   const h = Math.floor(m / 60);
   const min = m % 60;
@@ -664,11 +672,7 @@ export async function POST(req: Request) {
         booking.status = 'CONFIRMED';
         booking.paid_at = booking.paid_at || new Date().toISOString();
         booking.ref_id = cleanRef;
-        if (!booking.customer_chat_id) {
-          const normalizedPhone = normalizeIranPhone(booking.customer_phone);
-          const link = (db.customer_bale_links || []).find((x: any) => normalizeIranPhone(x.phone) === normalizedPhone);
-          if (link?.chat_id) booking.customer_chat_id = String(link.chat_id);
-        }
+        resolveCustomerChatIdForBooking(db, booking);
 
         if (!wasAlreadyPaid && booking.discount_applied) {
           db.discounts = db.discounts || [];
