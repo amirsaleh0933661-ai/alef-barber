@@ -243,38 +243,60 @@ export default function BookingPage() {
     };
   }, []);
 
-  const checkCurrentPayment = async (manual = false) => {
-    if (!customInvoice?.booking_id && !customInvoice?.tracking_code) return;
+  const checkCurrentPayment = async (manual = false, invoiceOverride: any = customInvoice) => {
+    const invoice = invoiceOverride;
+    if (!invoice?.booking_id && !invoice?.tracking_code) return false;
     try {
       const res = await fetch('/api/booking', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
         body: JSON.stringify({
           action: 'check_booking_status',
-          booking_id: customInvoice.booking_id || customInvoice.tracking_code,
-          access_token: customInvoice.access_token
+          booking_id: invoice.booking_id || invoice.tracking_code,
+          access_token: invoice.access_token
         })
       });
-      const data = await res.json();
-      if (data.found && data.paid) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'payment_status_request_failed');
+      if (data.found && data.paid && data.booking) {
         setReceipt(data.booking);
         setCustomInvoice(null);
         showToast('پرداخت با موفقیت تأیید شد و نوبت قطعی است ✓', 'success');
-        loadData();
+        void loadData();
         return true;
       }
-      if (manual) showToast('هنوز تأیید نهایی از درگاه دریافت نشده؛ چند ثانیه دیگر دوباره بررسی می‌کنیم.', 'error');
+      if (manual) showToast('درگاه هنوز پرداخت را تأیید نکرده است؛ استعلام خودکار ادامه دارد.', 'error');
       return false;
     } catch (error) {
-      if (manual) showToast('ارتباط برای استعلام پرداخت برقرار نشد؛ دوباره تلاش کنید.', 'error');
+      console.error('Automatic payment status check failed:', error);
+      if (manual) showToast('استعلام از درگاه ناموفق بود؛ اتصال سرور یا پاسخ درگاه را بررسی کنید.', 'error');
       return false;
     }
   };
 
   useEffect(() => {
-    if (!customInvoice?.booking_id && !customInvoice?.tracking_code) return;
-    const interval = setInterval(() => { void checkCurrentPayment(false); }, 5000);
-    return () => clearInterval(interval);
+    const invoice = customInvoice;
+    if (!invoice?.booking_id && !invoice?.tracking_code) return;
+    let stopped = false;
+    let checking = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      if (stopped || checking) return;
+      checking = true;
+      try {
+        await checkCurrentPayment(false, invoice);
+      } finally {
+        checking = false;
+        if (!stopped) timer = setTimeout(poll, 5000);
+      }
+    };
+    // اولین استعلام بلافاصله انجام می‌شود؛ سپس هر پنج ثانیه تا تأیید پرداخت.
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [customInvoice]);
 
   useEffect(() => {
@@ -874,8 +896,11 @@ export default function BookingPage() {
               <p className="font-bold text-blue-300 flex items-center gap-1.5">
                 <Info className="w-3.5 h-3.5" /> نکات مهم حضور در {salon.name || 'سالن الف'}:
               </p>
-              <p>• {salon.arrival_rule || 'لطفاً ۵ الی ۱۰ دقیقه قبل از ساعت رزرو در سالن حضور داشته باشید.'}</p>
-              <p>• {salon.cancellation_rule || 'کد پیگیری بالا را برای پیگیری یا لغو احتمالی نوبت نزد خود نگه دارید.'}</p>
+              <p>• لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.</p>
+              {salon.arrival_rule && <p>• {salon.arrival_rule}</p>}
+              <p>• اگر زمان نوبت بگذرد و شما مراجعه نکرده باشید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.</p>
+              <p>• برای دریافت خدمات پس از ازدست‌رفتن نوبت، باید با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.</p>
+              <p>• {salon.cancellation_rule || 'برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید و کد پیگیری را نزد خود نگه دارید.'}</p>
               {salonAddress && <p>• نشانی: {salonAddress}</p>}
             </div>
 
