@@ -175,7 +175,41 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
       try {
         const response = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ chat_id: booking.customer_chat_id, text: `✅ پرداخت نوبت شما تأیید شد و رزرو قطعی است.\n\n💈 ${booking.operator_name || 'آرایشگر'}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${(booking.services || []).join('، ')}\n💰 ${Number(booking.amount || 0).toLocaleString('fa-IR')} تومان\n🔖 کد پیگیری: ${booking.ref_id || booking.id}` }),
+          body: JSON.stringify({
+            chat_id: booking.customer_chat_id,
+            text: (() => {
+              const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(booking.operator_id));
+              const salon = db.salon_info || {};
+              const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
+              const arrivalRule = String(salon.arrival_rule || 'لطفاً حداقل ۱۵ دقیقه زودتر در سالن حضور داشته باشید.');
+              const lateRule = 'در صورت گذشتن زمان نوبت به‌دلیل تأخیر، سالن مسئولیتی در قبال حفظ نوبت یا جابه‌جایی برنامه‌های بعدی ندارد؛ لطفاً در صورت تأخیر، پیش از مراجعه با آرایشگر خود هماهنگ کنید.';
+              const address = String(salon.address || '').trim();
+              const mapUrl = String(salon.map_url || '').trim();
+              return `🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+
+🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
+
+💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
+📅 تاریخ: ${booking.date || '-'}
+⏰ ساعت حضور: ${booking.start_time || '-'}
+🕒 پایان تقریبی: ${booking.end_time || '-'}
+✂️ خدمات: ${services}
+⏳ مدت زمان: ${booking.duration ? `${booking.duration} دقیقه` : 'طبق زمان‌بندی خدمات'}
+💰 مبلغ پرداخت‌شده: ${Number(booking.amount || 0).toLocaleString('fa-IR')} تومان
+🔖 کد پیگیری: ${booking.ref_id || booking.id}
+
+📌 نکات مهم پیش از مراجعه:
+۱) ${arrivalRule}
+۲) ${lateRule}
+۳) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
+۴) کد پیگیری را تا پایان مراجعه نگه دارید.
+
+${address ? `📍 آدرس سالن: ${address}` : ''}
+${mapUrl ? `🗺 مسیر سالن: ${mapUrl}` : ''}
+
+منتظر دیدارتان هستیم ❤️`;
+            })()
+          }),
           signal: AbortSignal.timeout(10000)
         });
         const result = await response.json().catch(() => ({}));
