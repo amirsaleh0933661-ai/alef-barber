@@ -943,9 +943,9 @@ export default function BookingPage() {
 
             <button type="button" onClick={connectReceiptToBale} disabled={baleLinkLoading} className="w-full py-3 bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white rounded-xl text-xs font-black transition flex items-center justify-center gap-2">
               <MessageCircle className="w-4 h-4" />
-              {baleLinkLoading ? 'در حال اتصال...' : 'فعال‌سازی یادآوری و پیگیری در بله'}
+              {baleLinkLoading ? 'در حال اتصال...' : 'ارسال پیام تأیید و اتصال به بله'}
             </button>
-            <p className="text-[10px] text-slate-400 leading-5">با انتخاب این گزینه، ربات الف به همین رزرو متصل می‌شود و یادآوری یک ساعت قبل و اطلاعات پیگیری را در بله دریافت می‌کنی.</p>
+            <p className="text-[10px] text-slate-400 leading-5">برای اینکه پیام کامل تأیید نوبت و یادآوری‌ها در بله ارسال شود، یک‌بار حساب بله‌ات را به این رزرو وصل کن. شماره موبایل به‌تنهایی برای پیدا کردن حساب بله کافی نیست؛ بعد از باز شدن ربات، حتماً Start را بزن.</p>
 
             <div className="grid grid-cols-2 gap-2.5">
               <button onClick={copyAppointmentText} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5">
