@@ -302,7 +302,7 @@ export async function GET(req: Request) {
     return info;
   };
   const paidBookings = (db.bookings || []).filter((b: any) => b.payment_status === 'PAID');
-  const { _version: _dbVersion, ...publicDb } = db;
+  const { _version: _dbVersion, customer_bale_links: _customerBaleLinks, ...publicDb } = db;
   const availabilityBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
 
   if (operatorView) {
@@ -316,7 +316,7 @@ export async function GET(req: Request) {
     const opId = Number(actor.id);
     const filterOwn = (items: any[]) => isOwner ? items : items.filter((x: any) => Number(x.operator_id) === opId);
     const operators = (isOwner ? (db.operators || []) : [actor]).map((o: any) => safeOperator(o));
-    const operatorBookings = (isOwner ? paidBookings : paidBookings.filter((b: any) => Number(b.operator_id) === opId)).map((b: any) => { const { customer_access_token: _access, payment_url: _paymentUrl, tcart_invoice_id: _invoice, ...safe } = b; return safe; });
+    const operatorBookings = (isOwner ? paidBookings : paidBookings.filter((b: any) => Number(b.operator_id) === opId)).map((b: any) => { const { customer_access_token: _access, customer_chat_id: _customerChatId, payment_url: _paymentUrl, tcart_invoice_id: _invoice, ...safe } = b; return safe; });
     return NextResponse.json({
       ...publicDb,
       operators,
