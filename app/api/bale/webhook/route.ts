@@ -394,8 +394,19 @@ async function checkPayment(token: string, chat: string, sender: string, role: R
   if (!b) return send(token, chat, 'نوبت پیدا نشد.');
   if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.');
   if (role === 'barber' && Number(b.operator_id) !== Number(op?.id)) return send(token, chat, '⛔ اجازه مشاهده وضعیت این نوبت را ندارید.');
-  if (paid(b)) return send(token, chat, `✅ پرداخت نوبت تأیید شده است.\nکد: ${b.ref_id || b.id}`);
-  if (!b.tcart_invoice_id) return send(token, chat, `وضعیت پرداخت هنوز قابل استعلام خودکار نیست.\nکد پیگیری: ${b.ref_id || b.id}`);
+  if (paid(b)) {
+    if (b.customer_chat_id && !b.customer_bale_notified_at) {
+      try {
+        await send(token, String(b.customer_chat_id), customerConfirmationText(b, latest), keyboard('customer'));
+        b.customer_bale_notified_at = new Date().toISOString();
+        await saveDb(latest);
+      } catch (error) {
+        console.error('Customer confirmation retry from Bale payment check failed:', error);
+      }
+    }
+    return send(token, chat, `✅ پرداخت نوبت تأیید شده است.\\nکد: ${b.ref_id || b.id}`);
+  }
+  if (!b.tcart_invoice_id) return send(token, chat, `وضعیت پرداخت هنوز قابل استعلام خودکار نیست.\\nکد پیگیری: ${b.ref_id || b.id}`);
   const apiKey = String(latest.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
   if (!apiKey) return send(token, chat, 'کلید درگاه پرداخت تنظیم نشده است.');
   try {
@@ -408,7 +419,16 @@ async function checkPayment(token: string, chat: string, sender: string, role: R
       const barber = (latest.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id));
       if (barber?.bale_chat_id && !b.bale_notified_at) { try { await send(token, String(barber.bale_chat_id), `🔔 پرداخت نوبت تأیید شد\nمشتری: ${b.customer_name}\nتاریخ: ${b.date} | ساعت: ${b.start_time}\nخدمات: ${(b.services || []).join('، ')}\nمبلغ: ${toman(b.amount)}`); b.bale_notified_at = new Date().toISOString(); b.notification_status = 'sent'; } catch { b.notification_status = 'failed'; } }
       await saveDb(latest);
-      return send(token, chat, `✅ پرداخت با موفقیت از درگاه تأیید شد.\nکد پیگیری: ${b.ref_id}`);
+      if (b.customer_chat_id && !b.customer_bale_notified_at) {
+        try {
+          await send(token, String(b.customer_chat_id), customerConfirmationText(b, latest), keyboard('customer'));
+          b.customer_bale_notified_at = new Date().toISOString();
+          await saveDb(latest);
+        } catch (error) {
+          console.error('Customer confirmation after Bale status-check payment failed:', error);
+        }
+      }
+      return send(token, chat, `✅ پرداخت با موفقیت از درگاه تأیید شد.\\nکد پیگیری: ${b.ref_id}`);
     }
     return send(token, chat, `🕓 هنوز پرداخت تأیید نشده است.\nوضعیت درگاه: ${invoice.status || 'نامشخص'}\nکد: ${b.ref_id || b.id}`);
   } catch (e: any) { return send(token, chat, `استعلام پرداخت ناموفق بود: ${e.message || 'خطای نامشخص'}`); }
