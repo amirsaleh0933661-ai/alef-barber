@@ -21,6 +21,68 @@ function getRedis(): Redis | null {
   return redisClient;
 }
 
+function normalizeIranPhone(value: any): string {
+  let phone = String(value || '').replace(/[۰-۹]/g, (d: string) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d: string) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[^\d+]/g, '').replace(/^\+/, '');
+  if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
+  else if (phone.startsWith('98')) phone = '0' + phone.slice(2);
+  else if (phone.startsWith('9') && phone.length === 10) phone = '0' + phone;
+  return /^09\d{9}$/.test(phone) ? phone : phone.replace(/\D/g, '');
+}
+function resolveCustomerChatId(db: any, booking: any): string {
+  if (String(booking.customer_chat_id || '').trim()) return String(booking.customer_chat_id).trim();
+  const phone = normalizeIranPhone(booking.customer_phone);
+  const link = (db.customer_bale_links || []).find((x: any) => normalizeIranPhone(x.phone) === phone);
+  if (link?.chat_id) booking.customer_chat_id = String(link.chat_id);
+  return String(booking.customer_chat_id || '');
+}
+async function sendCustomerBaleConfirmation(db: any, booking: any): Promise<boolean> {
+  const token = String(db?.salon_info?.bale_bot_token || process.env.BALE_BOT_TOKEN || '').trim();
+  const chatId = resolveCustomerChatId(db, booking);
+  if (!token || !chatId) return false;
+  const salon = db.salon_info || {};
+  const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(booking.operator_id));
+  const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
+  const message = `🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+
+🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
+
+💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
+📅 تاریخ: ${booking.date || '-'}
+⏰ ساعت حضور: ${booking.start_time || '-'}
+🕒 پایان تقریبی: ${booking.end_time || '-'}
+✂️ خدمات: ${services}
+⏳ مدت زمان: ${booking.duration ? `${booking.duration} دقیقه` : 'طبق زمان‌بندی خدمات'}
+💰 مبلغ پرداخت‌شده: ${Number(booking.amount || 0).toLocaleString('fa-IR')} تومان
+🔖 کد پیگیری: ${booking.ref_id || booking.id}
+
+📌 نکات مهم پیش از مراجعه:
+۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
+۲) اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.
+۳) برای دریافت خدمات پس از ازدست‌رفتن نوبت، با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.
+۴) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
+۵) کد پیگیری را تا پایان مراجعه نگه دارید.
+
+${salon.arrival_rule ? `📍 توضیح سالن: ${String(salon.arrival_rule)}\\n` : ''}${salon.cancellation_rule ? `📌 قوانین سالن: ${String(salon.cancellation_rule)}\\n` : ''}${salon.address ? `🏠 آدرس سالن: ${String(salon.address)}\\n` : ''}${salon.map_url ? `🗺 مسیر سالن: ${String(salon.map_url)}\\n` : ''}
+منتظر دیدارتان هستیم ❤️`;
+  try {
+    const response = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: message }),
+      signal: AbortSignal.timeout(12000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result?.ok) {
+      console.error('Customer Bale confirmation failed:', result);
+      return false;
+    }
+    booking.customer_bale_notified_at = new Date().toISOString();
+    return true;
+  } catch (error) {
+    console.error('Customer Bale confirmation request failed:', error);
+    return false;
+  }
+}
+
 async function getDb() {
   const client = getRedis();
 
@@ -156,6 +218,7 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
     refId ||
     booking.ref_id ||
     ('TCART-' + Math.floor(10000000 + Math.random() * 90000000));
+  resolveCustomerChatId(db, booking);
 
   await saveDb(db);
 
@@ -169,54 +232,9 @@ async function confirmBooking(db: any, booking: any, refId?: string) {
     }
   }
 
-  if (booking.customer_chat_id && !booking.customer_bale_notified_at) {
-    const token = String(db?.salon_info?.bale_bot_token || process.env.BALE_BOT_TOKEN || '').trim();
-    if (token) {
-      try {
-        const response = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: booking.customer_chat_id,
-            text: (() => {
-              const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(booking.operator_id));
-              const salon = db.salon_info || {};
-              const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
-              const arrivalRule = `لطفاً حداقل ۱۵ دقیقه زودتر در سالن حضور داشته باشید.${salon.arrival_rule ? ` ${String(salon.arrival_rule)}` : ''}`;
-              const lateRule = 'اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد. برای دریافت خدمات باید با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.';
-              const address = String(salon.address || '').trim();
-              const mapUrl = String(salon.map_url || '').trim();
-              return `🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
-
-🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
-
-💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
-📅 تاریخ: ${booking.date || '-'}
-⏰ ساعت حضور: ${booking.start_time || '-'}
-🕒 پایان تقریبی: ${booking.end_time || '-'}
-✂️ خدمات: ${services}
-⏳ مدت زمان: ${booking.duration ? `${booking.duration} دقیقه` : 'طبق زمان‌بندی خدمات'}
-💰 مبلغ پرداخت‌شده: ${Number(booking.amount || 0).toLocaleString('fa-IR')} تومان
-🔖 کد پیگیری: ${booking.ref_id || booking.id}
-
-📌 نکات مهم پیش از مراجعه:
-۱) ${arrivalRule}
-۲) ${lateRule}
-۳) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
-۴) کد پیگیری را تا پایان مراجعه نگه دارید.
-
-${address ? `📍 آدرس سالن: ${address}` : ''}
-${mapUrl ? `🗺 مسیر سالن: ${mapUrl}` : ''}
-
-منتظر دیدارتان هستیم ❤️`;
-            })()
-          }),
-          signal: AbortSignal.timeout(10000)
-        });
-        const result = await response.json().catch(() => ({}));
-        if (response.ok && result.ok) booking.customer_bale_notified_at = new Date().toISOString();
-        await saveDb(db);
-      } catch (error) { console.error('Customer Bale notification failed:', error); }
-    }
+  if (!booking.customer_bale_notified_at && resolveCustomerChatId(db, booking)) {
+    const customerSent = await sendCustomerBaleConfirmation(db, booking);
+    if (customerSent) await saveDb(db);
   }
 
   return {
@@ -261,7 +279,8 @@ export async function POST(req: Request) {
 
     const apiKey = String(db?.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
     if (!apiKey) return NextResponse.json({ error: 'کلید API تیکارت تنظیم نشده است.' }, { status: 503 });
-    const invoice = await getTcartInvoice({ apiKey, callbackSecret }, invoiceId);
+    const invoiceResponse = await getTcartInvoice({ apiKey, callbackSecret }, invoiceId);
+    const invoice = invoiceResponse?.invoice || invoiceResponse?.data?.invoice || invoiceResponse?.data || invoiceResponse;
     const confirmed = String(invoice.status || '').toLowerCase() === 'paid'
       && String(invoice.external_order_id || '') === String(targetBooking.id)
       && Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0) === Number(targetBooking.amount || 0);
