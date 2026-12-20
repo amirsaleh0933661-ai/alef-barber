@@ -98,21 +98,21 @@ function customerConfirmationText(booking: Obj, db: Obj) {
   const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
   const address = String(salon.address || '').trim();
   const mapUrl = String(salon.map_url || '').trim();
-  return \`سلام \${booking.customer_name || 'دوست عزیز'} 🌿
+  return `سلام ${booking.customer_name || 'دوست عزیز'} 🌿
 این ربات رسمی سالن پیرایش الف است.
 
 🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
 
-🌿 از انتخاب سالن \${salon.name || 'الف'} سپاسگزاریم.
+🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
 
-💈 آرایشگر: \${operator?.name || booking.operator_name || '-'}
-📅 تاریخ: \${booking.date || '-'}
-⏰ ساعت حضور: \${booking.start_time || '-'}
-🕒 پایان تقریبی: \${booking.end_time || '-'}
-✂️ خدمات: \${services}
-⏳ مدت زمان: \${booking.duration ? \`\${booking.duration} دقیقه\` : 'طبق زمان‌بندی خدمات'}
-💰 مبلغ پرداخت‌شده: \${toman(booking.amount)}
-🔖 کد پیگیری: \${booking.ref_id || booking.id}
+💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
+📅 تاریخ: ${booking.date || '-'}
+⏰ ساعت حضور: ${booking.start_time || '-'}
+🕒 پایان تقریبی: ${booking.end_time || '-'}
+✂️ خدمات: ${services}
+⏳ مدت زمان: ${booking.duration ? `${booking.duration} دقیقه` : 'طبق زمان‌بندی خدمات'}
+💰 مبلغ پرداخت‌شده: ${toman(booking.amount)}
+🔖 کد پیگیری: ${booking.ref_id || booking.id}
 
 📌 نکات مهم پیش از مراجعه:
 ۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
@@ -121,8 +121,8 @@ function customerConfirmationText(booking: Obj, db: Obj) {
 ۴) برای تغییر ساعت یا خدمات، از قبل با سالن هماهنگ کنید.
 ۵) کد پیگیری را تا پایان مراجعه نگه دارید.
 
-\${salon.arrival_rule ? \`📍 توضیح سالن: \${String(salon.arrival_rule)}\\n\` : ''}\${salon.cancellation_rule ? \`📌 قوانین سالن: \${String(salon.cancellation_rule)}\\n\` : ''}\${address ? \`🏠 آدرس سالن: \${address}\\n\` : ''}\${mapUrl ? \`🗺 مسیر سالن: \${mapUrl}\\n\` : ''}
-منتظر دیدارتان هستیم ❤️\`;
+${salon.arrival_rule ? `📍 توضیح سالن: ${String(salon.arrival_rule)}\n` : ''}${salon.cancellation_rule ? `📌 قوانین سالن: ${String(salon.cancellation_rule)}\n` : ''}${address ? `🏠 آدرس سالن: ${address}\n` : ''}${mapUrl ? `🗺 مسیر سالن: ${mapUrl}\n` : ''}
+منتظر دیدارتان هستیم ❤️`;
 }
 async function sendPendingCustomerConfirmation(token: string, chat: string, sender: string, db: Obj) {
   const booking = (db.bookings || []).find((item: Obj) =>
