@@ -212,7 +212,7 @@ async function bookingCallback(token: string, chat: string, sender: string, db: 
   if (p[1] === 'time') {
     if (s.step !== 'time') return send(token, chat, 'ابتدا تاریخ را انتخاب کن.');
     const time = p.slice(2).join(':'); if (!slotList(db, Number(s.operator_id), s.date, Number(s.duration)).includes(time)) return send(token, chat, 'این ساعت دیگر آزاد نیست؛ تاریخ یا ساعت دیگری انتخاب کن.');
-    s.start_time = time; s.step = 'name'; await setSession(chat, s); return send(token, chat, 'نام و نام خانوادگی خود را ارسال کن:');
+    s.start_time = time; s.step = 'contact_or_name'; await setSession(chat, s); return send(token, chat, 'برای ثبت سریع‌تر اطلاعات، دکمه اشتراک‌گذاری شماره و نام را بزن؛ یا اگر ترجیح می‌دهی اطلاعات را دستی وارد کن.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره و نام', request_contact: true }], [{ text: '✍️ ورود دستی اطلاعات' }]], resize_keyboard: true, one_time_keyboard: true });
   }
   return send(token, chat, 'مرحله رزرو شناخته نشد. /book را دوباره بزن.');
 }
@@ -436,7 +436,9 @@ async function processText(token: string, chat: string, sender: string, text: st
   if (text.startsWith('/cancel ')) { const code = text.slice(8).trim().toUpperCase(); const idx = (db.bookings || []).findIndex((b: Obj) => [b.id, b.ref_id].some(v => String(v || '').toUpperCase() === code)); if (idx < 0) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); const b = db.bookings[idx]; if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.'); if (barber && Number(b.operator_id) !== ownId) return send(token, chat, '⛔ اجازه لغو نوبت آرایشگر دیگر را ندارید.'); db.bookings.splice(idx, 1); await saveDb(db); return send(token, chat, '✅ نوبت لغو شد و از برنامه خارج شد.'); }
   if (session.step === 'track' && !text.startsWith('/')) { await clearSession(chat); const code = text.trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (String(b.customer_chat_id || '') !== sender) return send(token, chat, 'این نوبت به حساب بله شما متصل نیست. برای نوبت‌های سایت، از صفحه پیگیری سایت استفاده کن.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
   if (session.step === 'discount' && !text.startsWith('/')) { const code = text.trim().toUpperCase(); const d = (db.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === code && x.active !== false && (!x.operator_id || Number(x.operator_id) === Number(session.operator_id))); if (!d) return send(token, chat, 'کد تخفیف معتبر نیست یا برای این آرایشگر قابل استفاده نیست. کد را دوباره بفرست یا «بدون تخفیف» را انتخاب کن.'); const raw = d.type === 'fixed' ? Number(d.value) : Math.round(Number(session.subtotal) * Number(d.value) / 100); session.discount_code = d.code; session.amount = Math.max(0, Number(session.subtotal) - Math.min(Number(session.subtotal), raw)); session.step = 'date'; await setSession(chat, session); return send(token, chat, `✅ تخفیف اعمال شد: ${d.code}\nمبلغ نهایی: ${toman(session.amount)}\n\nتاریخ را انتخاب کن:`, { inline_keyboard: shamsiDays().map(x => [{ text: x.label, callback_data: `book:date:${x.date}` }]) }); }
-  if (session.step === 'name' && !text.startsWith('/')) { if (text.length < 3 || text.length > 100) return send(token, chat, 'نام باید بین ۳ تا ۱۰۰ نویسه باشد.'); session.customer_name = text; session.step = 'phone'; await setSession(chat, session); return send(token, chat, 'شماره موبایل را با فرمت 09xxxxxxxxx ارسال کن:'); }
+  if (session.step === 'contact_or_name' && !text.startsWith('/') && text !== '✍️ ورود دستی اطلاعات') { if (text.length < 3 || text.length > 100) return send(token, chat, 'نام باید بین ۳ تا ۱۰۰ نویسه باشد.'); session.customer_name = text; session.step = 'phone'; await setSession(chat, session); return send(token, chat, 'شماره موبایل را با فرمت 09xxxxxxxxx ارسال کن:', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره و نام', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true }); }
+  if (session.step === 'contact_or_name' && text === '✍️ ورود دستی اطلاعات') { session.step = 'name'; await setSession(chat, session); return send(token, chat, 'نام و نام خانوادگی خود را وارد کن:'); }
+  if (session.step === 'name' && !text.startsWith('/')) { if (text.length < 3 || text.length > 100) return send(token, chat, 'نام باید بین ۳ تا ۱۰۰ نویسه باشد.'); session.customer_name = text; session.step = 'phone'; await setSession(chat, session); return send(token, chat, 'شماره موبایل را وارد کن یا دکمه اشتراک‌گذاری را بزن:', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره و نام', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true }); }
   if (session.step === 'phone' && !text.startsWith('/')) {
     const releaseLock = await acquireReservationLock();
     if (!releaseLock) return send(token, chat, 'یک رزرو دیگر در حال ثبت نهایی است؛ چند لحظه بعد دوباره تلاش کن.');
@@ -514,7 +516,26 @@ export async function POST(request: Request) {
       const headerMime = fileRes.headers.get('content-type') || ''; const ext = filePath.split('.').pop()?.toLowerCase(); const mime = /^image\/(jpeg|png|webp)$/.test(headerMime) ? headerMime : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'; if (!/^image\/(jpeg|png|webp)$/.test(mime)) { await send(token, chat, 'فرمت تصویر پشتیبانی نمی‌شود. JPG، PNG یا WEBP بفرست.'); return NextResponse.json({ ok: true }); }
       const targetOperatorId = actor.role === 'owner' ? Number(session.operator_id) : Number(actor.operator?.id); const targetOperator = (db.operators || []).find((x: Obj) => Number(x.id) === targetOperatorId && ['barber', 'operator'].includes(String(x.role || '').toLowerCase())); if (!targetOperatorId || !targetOperator) { await clearSession(chat); await send(token, chat, 'آرایشگر مقصد برای نمونه‌کار پیدا نشد.'); return NextResponse.json({ ok: true }); } db.portfolios = db.portfolios || []; const item = { id: `p_${Date.now()}`, operator_id: targetOperatorId, title: String(session.title || message.caption || 'نمونه‌کار').slice(0, 100), image: `data:${mime};base64,${bytes.toString('base64')}` }; db.portfolios.unshift(item); await saveDb(db); await clearSession(chat); await send(token, chat, '✅ نمونه‌کار ذخیره شد.', keyboard(actor.role)); return NextResponse.json({ ok: true });
     }
-    const text = String(message?.text || '').trim(); if (!text) return NextResponse.json({ ok: true });
+    let text = String(message?.text || '').trim();
+    if (message?.contact) {
+      const session = await getSession(chat);
+      const contact = message.contact;
+      const ownerId = contact.user_id === undefined ? '' : String(contact.user_id);
+      if (session.step !== 'contact_or_name' && session.step !== 'phone') return NextResponse.json({ ok: true });
+      if (ownerId && ownerId !== sender) { await send(token, chat, 'لطفاً فقط شماره تماس خودت را از طریق دکمه اشتراک‌گذاری ارسال کن.'); return NextResponse.json({ ok: true }); }
+      let phone = String(contact.phone_number || '').replace(/[^\d+]/g, '').replace(/^\+/, '');
+      if (phone.startsWith('0098')) phone = '0' + phone.slice(4);
+      else if (phone.startsWith('98')) phone = '0' + phone.slice(2);
+      else if (phone.startsWith('9') && phone.length === 10) phone = '0' + phone;
+      if (!/^09\d{9}$/.test(phone)) { await send(token, chat, 'شماره ارسال‌شده معتبر نیست؛ لطفاً شماره را دستی با 09 وارد کن.'); return NextResponse.json({ ok: true }); }
+      const sharedName = [contact.first_name, contact.last_name].filter(Boolean).join(' ').trim();
+      if (sharedName.length >= 3) session.customer_name = sharedName;
+      if (!session.customer_name || session.customer_name.length < 3) { session.step = 'name'; await setSession(chat, session); await send(token, chat, 'شماره دریافت شد. لطفاً نام و نام خانوادگی را وارد کن:'); return NextResponse.json({ ok: true }); }
+      session.step = 'phone';
+      await setSession(chat, session);
+      text = phone;
+    }
+    if (!text) return NextResponse.json({ ok: true });
     await processText(token, chat, sender, text, db, actor.role, actor.operator, request);
     return NextResponse.json({ ok: true });
   } catch (error: any) { console.error('Bale webhook processing failed:', error); return NextResponse.json({ ok: true, warning: 'update handled with error' }); }
