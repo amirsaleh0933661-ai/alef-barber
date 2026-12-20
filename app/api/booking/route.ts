@@ -612,11 +612,7 @@ export async function POST(req: Request) {
       }
 
       if (String(booking.payment_status || '').toUpperCase() === 'PAID') {
-        if (!booking.customer_chat_id) {
-          const normalizedPhone = normalizeIranPhone(booking.customer_phone);
-          const link = (db.customer_bale_links || []).find((x: any) => normalizeIranPhone(x.phone) === normalizedPhone);
-          if (link?.chat_id) booking.customer_chat_id = String(link.chat_id);
-        }
+        resolveCustomerChatIdForBooking(db, booking);
         if (booking.notification_status !== 'sent') {
           const sent = await sendBaleNotification(db, booking.operator_id, booking);
           if (sent) {
@@ -659,15 +655,11 @@ export async function POST(req: Request) {
       );
 
       if (booking) {
-        if (booking.payment_status === 'PAID' && booking.notification_status === 'sent') {
-          return NextResponse.json({
-            success: true,
-            alreadyPaid: true,
-            booking
-          });
-        }
-
         const wasAlreadyPaid = String(booking.payment_status || '').toUpperCase() === 'PAID';
+        if (wasAlreadyPaid && booking.notification_status === 'sent' &&
+            (!resolveCustomerChatIdForBooking(db, booking) || booking.customer_bale_notified_at)) {
+          return NextResponse.json({ success: true, alreadyPaid: true, booking });
+        }
         booking.payment_status = 'PAID';
         booking.status = 'CONFIRMED';
         booking.paid_at = booking.paid_at || new Date().toISOString();
@@ -690,7 +682,6 @@ export async function POST(req: Request) {
           }
         }
 
-        const wasAlreadyPaid = String(booking.payment_status || '').toUpperCase() === 'PAID';
         const sent = booking.notification_status === 'sent' ? true : await sendBaleNotification(db, booking.operator_id, booking);
         if (sent) {
           booking.notification_status = 'sent';
@@ -1206,8 +1197,8 @@ export async function POST(req: Request) {
           end_time: reqEndTime,
           duration: Number(total_duration),
           customer_name,
-          customer_phone: String(customer_phone).replace(/[\s-]/g, ''),
-          customer_chat_id: String((db.customer_bale_links || []).find((x: any) => String(x.phone || '') === String(customer_phone).replace(/[\s-]/g, ''))?.chat_id || ''),
+          customer_phone: normalizedCustomerPhone,
+          customer_chat_id: linkedCustomerChatId,
           services: selectedServices.map((s: any) => s.title),
           discount_applied: discount?.code || null,
           amount: expectedAmount,
