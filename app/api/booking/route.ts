@@ -1197,7 +1197,7 @@ export async function POST(req: Request) {
           return NextResponse.json({ success: false, error: 'کلید API تیکارت تنظیم نشده است.' }, { status: 503 });
         }
 
-        const baseUrl = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.onrender.com').replace(/\/$/, '');
+        const baseUrl = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
 
         try {
           const tcartRes = await fetch(
