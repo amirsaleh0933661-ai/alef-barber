@@ -243,31 +243,37 @@ export default function BookingPage() {
     };
   }, []);
 
+  const checkCurrentPayment = async (manual = false) => {
+    if (!customInvoice?.booking_id && !customInvoice?.tracking_code) return;
+    try {
+      const res = await fetch('/api/booking', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'check_booking_status',
+          booking_id: customInvoice.booking_id || customInvoice.tracking_code,
+          access_token: customInvoice.access_token
+        })
+      });
+      const data = await res.json();
+      if (data.found && data.paid) {
+        setReceipt(data.booking);
+        setCustomInvoice(null);
+        showToast('پرداخت با موفقیت تأیید شد و نوبت قطعی است ✓', 'success');
+        loadData();
+        return true;
+      }
+      if (manual) showToast('هنوز تأیید نهایی از درگاه دریافت نشده؛ چند ثانیه دیگر دوباره بررسی می‌کنیم.', 'info');
+      return false;
+    } catch (error) {
+      if (manual) showToast('ارتباط برای استعلام پرداخت برقرار نشد؛ دوباره تلاش کنید.', 'error');
+      return false;
+    }
+  };
+
   useEffect(() => {
     if (!customInvoice?.booking_id && !customInvoice?.tracking_code) return;
-
-    const interval = setInterval(async () => {
-      try {
-        const res = await fetch('/api/booking', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            action: 'check_booking_status', 
-            booking_id: customInvoice.booking_id || customInvoice.tracking_code,
-            access_token: customInvoice.access_token
-          })
-        });
-        const data = await res.json();
-        if (data.found && data.paid) {
-          setReceipt(data.booking);
-          setCustomInvoice(null);
-          clearInterval(interval);
-          showToast('پرداخت به طور خودکار تایید شد ✓', 'success');
-          loadData();
-        }
-      } catch (e) {}
-    }, 3000);
-
+    const interval = setInterval(() => { void checkCurrentPayment(false); }, 5000);
     return () => clearInterval(interval);
   }, [customInvoice]);
 
@@ -781,8 +787,12 @@ export default function BookingPage() {
               </div>
             </div>
 
+            <button onClick={() => { void checkCurrentPayment(true); }} className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-black transition flex items-center justify-center gap-2">
+              <RefreshCw className="w-4 h-4" /> بررسی وضعیت پرداخت
+            </button>
+            <p className="text-[10px] text-slate-400 text-center">استعلام خودکار هر ۵ ثانیه انجام می‌شود؛ با این دکمه هم می‌توانید دستی بررسی کنید.</p>
             <button onClick={() => setCustomInvoice(null)} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition">
-              انصراف و بستن صفحه
+              بستن صفحه پرداخت
             </button>
           </div>
         </div>
