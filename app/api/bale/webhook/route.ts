@@ -414,6 +414,21 @@ async function processText(token: string, chat: string, sender: string, text: st
   if (text.startsWith('/theme ') && owner) { const theme = text.slice(7).trim(); if (!['light', 'dark'].includes(theme)) return send(token, chat, 'فرمت: /theme light یا /theme dark'); db.current_theme = theme; await saveDb(db); return send(token, chat, '✅ پوسته سایت تغییر کرد.'); }
   if (text.startsWith('/sendtest ') && owner) { const target = managedOperator(text.slice(10).trim()); if (!target?.bale_chat_id) return send(token, chat, 'آرایشگر پیدا نشد یا شناسه بله او متصل نیست.'); await send(token, String(target.bale_chat_id), `🧪 پیام آزمایشی از مدیر کل الف باربر\nحساب: ${target.name}\nاتصال ربات و اعلان‌ها فعال است.`); return send(token, chat, 'درخواست ارسال پیام آزمایشی ثبت شد.'); }
   if (text === '/id' || text === '/myid') return send(token, chat, `شناسه حساب بله شما:\n${sender}\n\nاین شناسه را در بخش پروفایل پرسنلی سایت ثبت کنید.`);
+  if (text.startsWith('/start link_')) {
+    const code = text.slice('/start link_'.length).trim();
+    if (!/^[a-f0-9]{36}$/.test(code)) return send(token, chat, 'لینک اتصال معتبر نیست یا منقضی شده است. از رسید رزرو سایت دوباره درخواست اتصال بده.');
+    const booking = (db.bookings || []).find((b: Obj) => String(b.bale_link_code || '') === code);
+    if (!booking || !booking.bale_link_expires_at || new Date(booking.bale_link_expires_at).getTime() < Date.now()) return send(token, chat, 'لینک اتصال منقضی شده است. از رسید رزرو سایت لینک تازه بگیر.');
+    if (!paid(booking)) return send(token, chat, 'این رزرو هنوز پرداخت قطعی ندارد.');
+    if (booking.customer_chat_id && String(booking.customer_chat_id) !== sender) return send(token, chat, 'این رزرو قبلاً به حساب بله دیگری متصل شده است. برای تغییر اتصال با سالن تماس بگیر.');
+    booking.customer_chat_id = sender;
+    booking.customer_bale_linked_at = new Date().toISOString();
+    delete booking.bale_link_code;
+    delete booking.bale_link_expires_at;
+    await saveDb(db);
+    await clearSession(chat);
+    return send(token, chat, `سلام ${booking.customer_name || 'دوست عزیز'} 🌿\nاین ربات رسمی سالن پیرایش الف است.\n\nرزرو سایتت با موفقیت به حساب بله متصل شد. از این به بعد تأیید رزرو، یادآوری یک ساعت قبل و پیگیری نوبت را همین‌جا دریافت می‌کنی.\n\n${bookingText(booking, db)}\n\nبرای مشاهده و پیگیری نوبت‌ها از دکمه «نوبت‌های من» استفاده کن.`, keyboard('customer'));
+  }
   if (text === '/start' || text === '/menu') { await clearSession(chat); return send(token, chat, menuText(role, op), keyboard(role)); }
   if (text === '/book' || text === '/reserve') return showBarberMenu(token, chat, db);
   if (text === '/mybookings') { const rows = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender); return send(token, chat, rows.length ? rows.map((b: Obj) => bookingText(b, db)).join('\n\n') : 'نوبتی به حساب بله شما متصل نیست. کد پیگیری را با /status ارسال کن.'); }
