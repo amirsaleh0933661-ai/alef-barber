@@ -760,6 +760,14 @@ export default function BookingPage() {
       <style jsx global>{`
         .booking-page { isolation:isolate; }
         .booking-page .booking-shell { position:relative; overflow:hidden; border-color:rgba(245,190,70,.18); box-shadow:0 24px 90px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.06); }
+        .booking-page .alef-hero { position:relative; padding:1.15rem 1rem 1.4rem; border-radius:1.5rem; background:radial-gradient(ellipse at 50% 0%,rgba(214,173,104,.13),transparent 72%),linear-gradient(135deg,rgba(255,255,255,.025),transparent 65%); }
+        .booking-page .alef-hero h1 { letter-spacing:-.045em; text-wrap:balance; }
+        .booking-page .booking-shell > div:has(> label) { padding:1rem; border:1px solid rgba(148,163,184,.13); border-radius:1.35rem; background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012)); box-shadow:0 10px 28px rgba(0,0,0,.10); }
+        .booking-page.theme-light .booking-shell > div:has(> label) { background:linear-gradient(145deg,#fff,#f8f9fc); border-color:#e8ebf2; box-shadow:0 10px 28px rgba(31,41,65,.045); }
+        .booking-page .booking-shell input:not([type=checkbox]):not([type=radio]), .booking-page .booking-shell select, .booking-page .booking-shell textarea { border-radius: .9rem; min-height:2.7rem; }
+        .booking-page .booking-shell button:not(:disabled):hover { filter:brightness(1.08); }
+        .booking-page .booking-shell button:disabled { cursor:not-allowed; }
+        .booking-page .alef-hero button { backdrop-filter:blur(12px); }
         .booking-page .booking-shell:before { content:""; position:absolute; inset:0 0 auto; height:2px; background:linear-gradient(90deg,transparent,#f5c451,#ec4899,#8b5cf6,transparent); opacity:.85; pointer-events:none; }
         .booking-page .booking-shell > * { position:relative; }
         .booking-page .booking-shell [class~="text-[10px]"] { font-size:9px!important; }
@@ -1026,7 +1034,7 @@ export default function BookingPage() {
 
       {/* فرم اصلی رزرو */}
       <div className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
-        <div className={`space-y-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} pb-5`}>
+        <div className={`alef-hero space-y-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} pb-5`}>
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
               <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black bg-blue-500/10 text-blue-500 border border-blue-500/20">
