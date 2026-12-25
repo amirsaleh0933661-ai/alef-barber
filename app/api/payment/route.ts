@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
+import { randomBytes } from 'crypto';
 import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 import { verifyTcartSignature, getTcartInvoice } from '@/lib/tcart';
 
@@ -109,6 +110,19 @@ async function getDb() {
   return normalizeDbVersion({ bookings: [], operators: [], salon_info: {} });
 }
 
+async function acquirePaymentConfirmationLock(): Promise<null | (() => Promise<void>)> {
+  const client = getRedis();
+  if (!client) return null;
+  if (client.status === 'wait') await client.connect();
+  const key = 'alef_payment_confirmation_lock';
+  const nonce = randomBytes(16).toString('hex');
+  const result = await client.set(key, nonce, 'PX', 30000, 'NX');
+  if (result !== 'OK') return null;
+  return async () => {
+    try { await client.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, nonce); }
+    catch (error) { console.error('Payment confirmation lock release failed:', error); }
+  };
+}
 async function saveDb(data: any) {
   const client = getRedis();
 
@@ -289,8 +303,37 @@ export async function POST(req: Request) {
       && Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0) === Number(targetBooking.amount || 0);
     if (!confirmed) return NextResponse.json({ error: 'وضعیت یا مبلغ فاکتور از تیکارت تأیید نشد.' }, { status: 409 });
 
-    await confirmBooking(db, targetBooking, String(invoice.tracking_code || body.tracking_code || targetBooking.ref_id || ''));
-    return NextResponse.json({ success: true, message: 'پرداخت معتبر تأیید و نوبت قطعی شد.' });
+    // Serialize confirmations across serverless instances; first verified callback wins.
+    const releasePaymentLock = await acquirePaymentConfirmationLock();
+    if (!releasePaymentLock) return NextResponse.json({ error: 'تأیید پرداخت دیگری در حال انجام است؛ تیکارت دوباره تلاش خواهد کرد.' }, { status: 503 });
+    try {
+      const freshDb = await getDb();
+      const freshBooking = (freshDb.bookings || []).find((b: any) => String(b.id) === externalOrderId && String(b.tcart_invoice_id || '') === invoiceId);
+      if (!freshBooking) return NextResponse.json({ error: 'رزرو مربوط به این فاکتور پیدا نشد.' }, { status: 404 });
+      if (freshBooking.payment_status === 'PAID' && freshBooking.status === 'CONFIRMED') return NextResponse.json({ success: true, message: 'این پرداخت قبلاً تأیید شده است.' });
+      const start = (value: any) => { const parts = String(value || '00:00').split(':').map(Number); return parts[0] * 60 + parts[1]; };
+      const targetStart = start(freshBooking.start_time);
+      const targetEnd = start(freshBooking.end_time || '00:30');
+      const alreadyWon = (freshDb.bookings || []).some((b: any) => {
+        if (String(b.id) === String(freshBooking.id) || b.is_test) return false;
+        if (Number(b.operator_id) !== Number(freshBooking.operator_id) || b.date !== freshBooking.date) return false;
+        if (String(b.payment_status || '').toUpperCase() !== 'PAID' || String(b.status || '').toUpperCase() !== 'CONFIRMED') return false;
+        if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return false;
+        return targetStart < start(b.end_time || '00:30') && start(b.start_time) < targetEnd;
+      });
+      if (alreadyWon) {
+        freshBooking.payment_status = 'PAID_SLOT_CONFLICT';
+        freshBooking.status = 'PAYMENT_REVIEW_REQUIRED';
+        freshBooking.payment_conflict_at = new Date().toISOString();
+        freshBooking.payment_conflict_reason = 'پرداخت پس از قطعی‌شدن نوبت هم‌پوشان دیگری تأیید شده است.';
+        freshBooking.ref_id = String(invoice.tracking_code || body.tracking_code || freshBooking.ref_id || '');
+        await saveDb(freshDb);
+        console.error('PAID SLOT CONFLICT - immediate refund/manual resolution required:', freshBooking.id, freshBooking.operator_id, freshBooking.date, freshBooking.start_time);
+        return NextResponse.json({ success: true, review_required: true, message: 'پرداخت دریافت شده اما این ساعت قبلاً قطعی شده است و نیاز به رسیدگی فوری دارد.' });
+      }
+      await confirmBooking(freshDb, freshBooking, String(invoice.tracking_code || body.tracking_code || freshBooking.ref_id || ''));
+      return NextResponse.json({ success: true, message: 'پرداخت معتبر تأیید و نوبت قطعی شد.' });
+    } finally { await releasePaymentLock(); }
   } catch (err: any) {
     console.error('Payment callback error:', err);
     return NextResponse.json({ error: err.message || 'خطای پردازش callback' }, { status: 500 });

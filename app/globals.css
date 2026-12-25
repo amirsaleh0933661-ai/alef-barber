@@ -723,3 +723,92 @@ a { text-underline-offset: 3px; }
 @keyframes alefThemeFade{from{opacity:0}to{opacity:1}}
 @media(max-width:650px){.booking-page .alef-theme-open{width:40px;min-height:40px;padding:0;justify-content:center}.booking-page .alef-theme-open span{display:none}.alef-theme-dialog{padding:20px;border-radius:23px}.alef-theme-option{padding:9px;gap:8px}.alef-theme-option small{font-size:8px}}
 @media(prefers-reduced-motion:reduce){.alef-theme-backdrop{animation:none}}
+
+
+/* Final accessibility and interaction polish shared by booking and staff panels. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #cbd5e1;
+  outline-offset: 3px;
+}
+:where(button, a) { -webkit-tap-highlight-color: transparent; }
+:where(input, select, textarea) { accent-color: #cbd5e1; }
+::selection { background: rgba(148, 163, 184, .28); color: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+
+/* Mobile Safari final polish: reserve real space for the fixed booking action. */
+@media (max-width: 650px) {
+  .booking-page {
+    padding-bottom: calc(190px + env(safe-area-inset-bottom)) !important;
+  }
+  .booking-page .alef-mobile-booking-bar {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+    min-height: 76px;
+    padding: 11px 13px;
+    border-color: rgba(148, 163, 184, .38);
+    box-shadow: 0 14px 42px rgba(15, 23, 42, .22);
+    z-index: 80;
+  }
+  .booking-page .alef-mobile-booking-bar > div { min-width: 0; }
+  .booking-page .alef-mobile-booking-bar small {
+    font-size: 9px;
+    line-height: 1.7;
+  }
+  .booking-page .alef-mobile-booking-bar b { font-size: 12px; }
+  .booking-page .alef-mobile-booking-bar > a {
+    flex: 0 0 auto;
+    min-height: 46px;
+    padding-inline: 17px;
+    white-space: nowrap;
+  }
+
+  /* Selected "first available" state: silver surface with readable ink. */
+  .booking-page .booking-shell button[class*="bg-slate-700/70"] {
+    background: linear-gradient(145deg, #e7edf4, #cbd5e1) !important;
+    border-color: #94a3b8 !important;
+    color: #17212d !important;
+    box-shadow: 0 10px 26px rgba(71, 85, 105, .16), inset 0 1px 0 rgba(255,255,255,.8) !important;
+    ring-color: transparent !important;
+  }
+  .booking-page .booking-shell button[class*="bg-slate-700/70"] b,
+  .booking-page .booking-shell button[class*="bg-slate-700/70"] small {
+    color: #263445 !important;
+    opacity: 1 !important;
+  }
+  .booking-page .booking-shell button[class*="bg-slate-700/70"] svg {
+    color: #0f9f83 !important;
+  }
+
+  /* Keep contact-card text bright in the light theme too. */
+  .booking-page a[href^="tel:"],
+  .booking-page a[href*="wa.me"],
+  .booking-page a[href*="instagram.com"],
+  .booking-page a[href*="t.me"] {
+    color: #f8fafc !important;
+  }
+  .booking-page a[href^="tel:"] b,
+  .booking-page a[href*="wa.me"] b,
+  .booking-page a[href*="instagram.com"] b,
+  .booking-page a[href*="t.me"] b {
+    color: #f8fafc !important;
+  }
+  .booking-page a[href^="tel:"] small,
+  .booking-page a[href*="wa.me"] small,
+  .booking-page a[href*="instagram.com"] small,
+  .booking-page a[href*="t.me"] small {
+    color: #dbe5ef !important;
+    opacity: 1 !important;
+  }
+}
+
+/* Safe-area aware scroll target: the fixed CTA must not cover the booking heading. */
+#booking-start { scroll-margin-top: 24px; }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Calendar, Clock, ShieldCheck, User, Sparkles, Tag, Check, 
   AlertCircle, CheckCircle2, Scissors, Timer, Info, Share2, Copy, 
@@ -135,6 +136,8 @@ export default function BookingPage() {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isDataLoaded, setIsDataLoaded] = useState<boolean>(false);
+  const [dataLoadError, setDataLoadError] = useState<boolean>(false);
   const [currentYear, setCurrentYear] = useState<number>(2026);
 
   const [db, setDb] = useState<any>({ 
@@ -164,6 +167,20 @@ export default function BookingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   const [customInvoice, setCustomInvoice] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (!customInvoice) return;
+    const previousOverflow = document.body.style.overflow;
+    const previousTouchAction = document.body.style.touchAction;
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+    document.body.dataset.alefPaymentScrollLock = 'true';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.touchAction = previousTouchAction;
+      delete document.body.dataset.alefPaymentScrollLock;
+    };
+  }, [customInvoice]);
   const [receipt, setReceipt] = useState<any | null>(null);
   const [baleLinkLoading, setBaleLinkLoading] = useState(false);
   const [copiedNote, setCopiedNote] = useState(false);
@@ -179,13 +196,11 @@ export default function BookingPage() {
   const [clientTheme, setClientTheme] = useState<'dark' | 'light'>('dark');
   const [clientAccent, setClientAccent] = useState<'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'>('silver');
   const [showThemePanel, setShowThemePanel] = useState(false);
-  const [showInstallPrompt, setShowInstallPrompt] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
-  const [isMobileDevice, setIsMobileDevice] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(false);
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
   };
 
   const loadData = async () => {
@@ -194,6 +209,7 @@ export default function BookingPage() {
       const res = await fetch('/api/booking');
       const data = await res.json();
       setDb(data);
+      setDataLoadError(false);
 
       if (data.current_theme === 'light' || data.current_theme === 'dark') {
         setClientTheme(data.current_theme);
@@ -210,7 +226,9 @@ export default function BookingPage() {
       }
     } catch {
       console.error('خطا در بارگذاری اطلاعات');
+      setDataLoadError(true);
     } finally {
+      setIsDataLoaded(true);
       setTimeout(() => setIsRefreshing(false), 400);
     }
   };
@@ -234,24 +252,18 @@ export default function BookingPage() {
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
-    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(max-width: 767px)').matches;
-    setIsMobileDevice(mobile);
     const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
-    const dismissed = localStorage.getItem('alef_install_prompt_dismissed') === '1';
+    setIsStandalone(standalone);
     const onBeforeInstall = (event: any) => {
       event.preventDefault();
       setDeferredInstallPrompt(event);
-      if (mobile && !standalone && !dismissed) setShowInstallPrompt(true);
     };
     const onInstalled = () => {
-      setShowInstallPrompt(false);
-      localStorage.setItem('alef_install_prompt_dismissed', '1');
+      setIsStandalone(true);
+      setDeferredInstallPrompt(null);
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
-    const installTimer = mobile && !standalone && !dismissed
-      ? window.setTimeout(() => setShowInstallPrompt(true), 1400)
-      : undefined;
 
     const days = getShamsiNext7Days();
     setShamsiDays(days);
@@ -280,7 +292,6 @@ export default function BookingPage() {
     }
 
     return () => {
-      if (installTimer) window.clearTimeout(installTimer);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
     };
@@ -302,6 +313,10 @@ export default function BookingPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'payment_status_request_failed');
+      if (data.review_required) {
+        showToast(data.message || 'پرداخت شما دریافت شده اما نیاز به بررسی فوری سالن دارد. لطفاً با پشتیبانی تماس بگیرید.', 'error');
+        return false;
+      }
       if (data.found && data.paid && data.booking) {
         setReceipt(data.booking);
         setCustomInvoice(null);
@@ -373,20 +388,16 @@ export default function BookingPage() {
     setClientTheme(next);
   };
 
-  const dismissInstallPrompt = () => {
-    setShowInstallPrompt(false);
-    localStorage.setItem('alef_install_prompt_dismissed', '1');
-  };
-
   const installApp = async () => {
     if (deferredInstallPrompt) {
-      deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
-      if (choice?.outcome === 'accepted') dismissInstallPrompt();
+      const promptEvent = deferredInstallPrompt;
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome === 'accepted') setIsStandalone(true);
       setDeferredInstallPrompt(null);
       return;
     }
-    showToast('از منوی مرورگر گزینه Add to Home Screen یا افزودن به صفحه اصلی را بزنید.', 'success');
+    showToast('برای نصب در آیفون: Share مرورگر را بزنید و گزینه Add to Home Screen را انتخاب کنید. در اندروید هم از منوی مرورگر «نصب برنامه» را بزنید.', 'success');
   };
 
   const salon = db.salon_info || {};
@@ -444,7 +455,7 @@ export default function BookingPage() {
         if (Number(b.operator_id) !== Number(barber.id) || b.date !== candidateDate || b.is_test) return false;
         if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return false;
         const created = new Date(b.created_at || 0).getTime();
-        const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000;
+        const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 5 * 60 * 1000;
         return !expiredPending;
       });
       const minAdvance = Number(barber.min_advance_hours || 0) * 60;
@@ -561,15 +572,18 @@ export default function BookingPage() {
       if (found.operator_id && Number(found.operator_id) !== Number(operatorId)) {
         setAppliedDiscount(null);
         setDiscountMsg({ type: 'err', text: 'این کد تخفیف مخصوص این آرایشگر نیست.' });
+        showToast('این کد تخفیف مخصوص این آرایشگر نیست.', 'error');
         return;
       }
       const dType = found.type || 'percent';
       const dVal = Number(found.value ?? found.percent);
       setAppliedDiscount({ code: found.code, type: dType, value: dVal });
       setDiscountMsg({ type: 'ok', text: 'کد تخفیف اعمال شد.' });
+      showToast('کد تخفیف با موفقیت اعمال شد.', 'success');
     } else {
       setAppliedDiscount(null);
       setDiscountMsg({ type: 'err', text: 'کد تخفیف معتبر نیست.' });
+      showToast('کد تخفیف معتبر نیست.', 'error');
     }
   };
 
@@ -847,30 +861,43 @@ export default function BookingPage() {
   const currentOpPortfolios = (db.portfolios || []).filter((p: any) => p.operator_id === operatorId);
 
   return (
-    <main data-accent={clientAccent} className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
+    <main onInvalidCapture={(event) => {
+      event.preventDefault();
+      const field = event.target as HTMLInputElement;
+      const message = field.validity.valueMissing
+        ? (field.type === 'tel' ? 'لطفاً شماره تماس را وارد کنید.' : 'لطفاً این قسمت را تکمیل کنید.')
+        : field.validity.typeMismatch
+          ? 'لطفاً مقدار واردشده را بررسی کنید.'
+          : 'اطلاعات واردشده معتبر نیست؛ لطفاً اصلاحش کنید.';
+      field.blur();
+      showToast(message, 'error');
+    }} data-accent={clientAccent} className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
 
       <style jsx global>{`
         .booking-page { isolation:isolate; }
         .booking-page .booking-shell { position:relative; overflow:hidden; border-color:rgba(245,190,70,.18); box-shadow:0 24px 90px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.06); }
         .booking-page .alef-hero { position:relative; padding:1.15rem 1rem 1.4rem; border-radius:1.5rem; background:radial-gradient(ellipse at 50% 0%,rgba(214,173,104,.13),transparent 72%),linear-gradient(135deg,rgba(255,255,255,.025),transparent 65%); }
         .booking-page .alef-hero h1 { letter-spacing:-.045em; text-wrap:balance; }
-        .booking-page .alef-barber-visual { min-height:310px; position:relative; isolation:isolate; overflow:hidden; border:1px solid rgba(203,213,225,.2); border-radius:1.6rem; background:radial-gradient(ellipse at 50% 42%,rgba(148,163,184,.22),transparent 36%),radial-gradient(ellipse at 85% 15%,rgba(192,163,111,.16),transparent 35%),linear-gradient(145deg,#202833 0%,#10151d 52%,#090c12 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 25px 70px rgba(0,0,0,.32); }
-        .booking-page .alef-visual-grid { position:absolute; inset:0; opacity:.2; background-image:linear-gradient(rgba(203,213,225,.14) 1px,transparent 1px),linear-gradient(90deg,rgba(203,213,225,.14) 1px,transparent 1px); background-size:34px 34px; mask-image:linear-gradient(135deg,#000,transparent 78%); }
-        .booking-page .alef-visual-orbit { position:absolute; width:240px; height:240px; border:1px solid rgba(203,213,225,.17); border-radius:50%; left:50%; top:43%; transform:translate(-50%,-50%); }
-        .booking-page .alef-visual-orbit-one { width:290px;height:290px;border-style:dashed;animation:alef-orbit 36s linear infinite; }
-        .booking-page .alef-visual-orbit-two { width:210px;height:210px;border-color:rgba(207,177,127,.25); }
-        .booking-page .alef-chair-emblem { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); width:150px;height:150px; display:grid;place-items:center; }
-        .booking-page .alef-chair-ring { width:126px;height:126px;border-radius:38px;border:1px solid rgba(226,232,240,.3);background:linear-gradient(145deg,rgba(226,232,240,.15),rgba(15,23,42,.35));box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px rgba(255,255,255,.18);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;transform:rotate(-8deg);color:#d7e0eb; }
-        .booking-page .alef-chair-ring span { font-size:30px;font-weight:900;letter-spacing:.18em;padding-left:.18em;color:#d7e0eb; }
-        .booking-page .alef-chair-scissors { color:#c8a46d; }
-        .booking-page .alef-chair-base { position:absolute;bottom:0;width:58px;height:18px;border-top:2px solid rgba(203,213,225,.6);border-bottom:2px solid rgba(203,213,225,.3); }
-        .booking-page .alef-visual-side-label { position:absolute;top:24px;left:22px;writing-mode:vertical-rl;letter-spacing:.24em;font-size:8px;color:rgba(226,232,240,.55); }
-        .booking-page .alef-barber-visual .alef-image-caption { position:absolute;right:22px;bottom:20px;display:flex;flex-direction:column;gap:5px;color:#e2e8f0; }
-        .booking-page .alef-barber-visual .alef-image-caption span {font-size:8px;letter-spacing:.2em;color:#c8a46d;}
-        .booking-page .alef-barber-visual .alef-image-caption b {font-size:14px;}
-        .booking-page .alef-barber-visual .alef-image-index {position:absolute;left:22px;bottom:22px;color:#cbd5e1;font:11px ui-monospace,monospace;display:flex;align-items:center;gap:8px;}
-        .booking-page .alef-barber-visual .alef-image-index i {width:24px;height:1px;background:#c8a46d;}
-        @keyframes alef-orbit { to { transform:translate(-50%,-50%) rotate(360deg); } }
+        @property --alef-edge-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+        .booking-page .alef-barber-visual{min-height:310px;position:relative;isolation:isolate;overflow:hidden;border:1px solid rgba(203,213,225,.18);border-radius:1.6rem;background:radial-gradient(ellipse at 34% 50%,rgba(66,111,157,.2),transparent 36%),linear-gradient(145deg,#1b2735 0%,#0d131d 58%,#080b11 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 25px 70px rgba(0,0,0,.32)}
+        .booking-page .alef-barber-visual:before{content:"";position:absolute;z-index:8;inset:0;padding:1.5px;border-radius:inherit;background:conic-gradient(from var(--alef-edge-angle),rgba(220,38,54,.08),rgba(226,232,240,.72),rgba(36,104,189,.72),rgba(248,250,252,.2),rgba(220,38,54,.72),rgba(220,38,54,.08));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;animation:alef-edge-turn 12s linear infinite}
+        .booking-page .alef-pole-backlight{position:absolute;width:290px;height:290px;left:30%;top:49%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(91,145,194,.25),rgba(31,53,78,.12) 42%,transparent 72%);filter:blur(9px)}
+        .booking-page .alef-pole-scene{position:absolute;left:30%;top:50%;width:118px;height:276px;transform:translate(-50%,-50%) perspective(900px) rotateY(-17deg) rotateZ(-2deg);filter:drop-shadow(21px 25px 17px rgba(0,0,0,.58))}
+        .booking-page .alef-pole-cylinder{position:absolute;inset:16px 13px;border-radius:48px;overflow:hidden;background:linear-gradient(90deg,#536071 0%,#f8fafc 12%,#e7edf4 24%,#fff 42%,#9aa8b8 76%,#354253 100%);box-shadow:inset 8px 0 11px rgba(255,255,255,.8),inset -12px 0 17px rgba(2,8,18,.66),0 0 0 2px rgba(211,222,235,.48),0 0 0 5px rgba(24,35,49,.92),0 0 0 6px rgba(219,229,240,.35)}
+        .booking-page .alef-pole-stripes{position:absolute;inset:-85px -48px;background:repeating-linear-gradient(135deg,#f8fafc 0 18px,#d91f35 18px 37px,#f8fafc 37px 55px,#1f65b8 55px 74px,#f8fafc 74px 92px);background-size:100% 196px;animation:alef-pole-spin 2.2s linear infinite;filter:saturate(1.22);transform:translateZ(0)}
+        .booking-page .alef-pole-cylinder:before{content:"";position:absolute;z-index:2;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.2) 12%,transparent 28%,rgba(255,255,255,.22) 46%,rgba(0,0,0,.12) 68%,rgba(0,0,0,.58) 100%),radial-gradient(ellipse at 48% 50%,transparent 35%,rgba(0,0,0,.24) 100%);pointer-events:none}
+        .booking-page .alef-pole-cylinder:after{content:"";position:absolute;z-index:3;inset:0 0 0 12%;width:13%;background:linear-gradient(90deg,rgba(255,255,255,.42),rgba(255,255,255,.03));filter:blur(4px);pointer-events:none}
+        .booking-page .alef-pole-cap{position:absolute;z-index:4;left:-3px;width:calc(100% + 6px);height:31px;border-radius:50%;background:linear-gradient(180deg,#fff 0%,#aeb9c7 12%,#f8fafc 28%,#667487 58%,#f3f6fa 76%,#697789 100%);box-shadow:0 6px 12px rgba(0,0,0,.45),inset 0 2px 4px #fff,inset 0 -3px 4px rgba(12,20,32,.5)}
+        .booking-page .alef-pole-cap-top{top:4px}.booking-page .alef-pole-cap-bottom{bottom:4px}
+        .booking-page .alef-pole-reflection{position:absolute;z-index:5;inset:24px 25px;width:11px;border-radius:50%;background:linear-gradient(90deg,rgba(255,255,255,.76),rgba(255,255,255,.08));filter:blur(2px);pointer-events:none}
+        .booking-page .alef-pole-side-copy{position:absolute;right:8%;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px;text-align:right;color:#e5edf6;text-shadow:0 2px 18px rgba(0,0,0,.42)}
+        .booking-page .alef-pole-side-copy span{font:9px ui-monospace,monospace;letter-spacing:.22em;color:#a9bfd7}
+        .booking-page .alef-pole-side-copy b{font-size:clamp(20px,3vw,30px);font-weight:800;letter-spacing:-.04em}
+        .booking-page .alef-pole-side-copy small{font:9px ui-monospace,monospace;letter-spacing:.18em;color:#8298b1}
+        .booking-page .alef-pole-floor-glow{position:absolute;left:12%;right:12%;bottom:22px;height:2px;background:linear-gradient(90deg,transparent,rgba(210,222,238,.5),transparent);box-shadow:0 0 28px 8px rgba(65,111,158,.18)}
+        @keyframes alef-pole-spin{from{background-position:0 0}to{background-position:0 196px}}
+        @keyframes alef-edge-turn{to{--alef-edge-angle:360deg}}
+        @media(prefers-reduced-motion:reduce){.booking-page .alef-pole-stripes,.booking-page .alef-barber-visual:before{animation:none}}
 
         .booking-page .booking-shell > div:has(> label) { padding:1rem; border:1px solid rgba(148,163,184,.13); border-radius:1.35rem; background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012)); box-shadow:0 10px 28px rgba(0,0,0,.10); }
         .booking-page.theme-light .booking-shell > div:has(> label) { background:linear-gradient(145deg,#fff,#f8f9fc); border-color:#e8ebf2; box-shadow:0 10px 28px rgba(31,41,65,.045); }
@@ -911,47 +938,91 @@ export default function BookingPage() {
         @media (max-width:640px) { .booking-page { padding-bottom:24px; } .booking-page .booking-shell { border-radius:26px; } }
       `}</style>
       <div className="pointer-events-none fixed inset-0 overflow-hidden"><div className={`absolute -top-40 -right-32 w-96 h-96 rounded-full blur-[120px] ${isDark ? 'bg-fuchsia-600/10' : 'bg-violet-300/25'}`}/><div className={`absolute top-[35%] -left-40 w-96 h-96 rounded-full blur-[130px] ${isDark ? 'bg-amber-500/10' : 'bg-amber-200/30'}`}/><div className={`absolute bottom-0 right-1/3 w-96 h-72 rounded-full blur-[130px] ${isDark ? 'bg-violet-600/10' : 'bg-pink-200/20'}`}/></div>
-      {showInstallPrompt && isMobileDevice && <div className="fixed inset-0 z-[150] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-3 sm:p-5">
-        <div className="w-full max-w-sm rounded-[2rem] border border-amber-200/20 bg-[#15131b] p-5 shadow-[0_25px_90px_rgba(0,0,0,.7)] animate-fadeIn">
-          <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3"><div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-500 text-black grid place-items-center shadow-lg"><Smartphone className="w-6 h-6"/></div><div><b className="text-white block">نصب اپلیکیشن سالن</b><span className="text-[11px] text-slate-400">رزرو سریع‌تر، همیشه در دسترس</span></div></div><button onClick={dismissInstallPrompt} className="p-2 rounded-xl text-slate-400 hover:bg-white/10"><X className="w-4 h-4"/></button></div>
-          <p className="text-xs leading-6 text-slate-300 mt-4">برای دسترسی راحت‌تر، صفحه نوبت‌دهی را به صفحه اصلی گوشی اضافه کن؛ مثل یک اپلیکیشن مستقل باز می‌شود.</p>
-          <button onClick={installApp} className="mt-4 w-full rounded-xl bg-gradient-to-l from-amber-300 to-yellow-500 py-3.5 text-sm font-black text-black shadow-lg shadow-amber-500/15 flex items-center justify-center gap-2"><Download className="w-4 h-4"/> نصب / افزودن به صفحه اصلی</button>
-          <button onClick={dismissInstallPrompt} className="mt-2 w-full rounded-xl py-2.5 text-xs font-bold text-slate-400 hover:text-white">فعلاً نه</button>
-          {!deferredInstallPrompt && <p className="text-[10px] text-slate-500 text-center mt-2">در آیفون: دکمه Share مرورگر ← Add to Home Screen</p>}
-        </div>
-      </div>}
-
-      
-      {toast && (
-        <div className={`fixed top-4 left-4 right-4 max-w-md mx-auto z-50 p-3.5 rounded-2xl shadow-xl flex items-center justify-between text-xs font-bold border ${
-          toast.type === 'error' ? 'bg-rose-600 text-white border-rose-400' : 'bg-slate-900 text-white border-slate-700'
-        }`}>
-          <span>{toast.msg}</span>
-          <button onClick={() => setToast(null)} className="p-1 hover:bg-white/20 rounded-lg"><X className="w-4 h-4" /></button>
-        </div>
+      {!isStandalone && (
+        <button
+          type="button"
+          onClick={() => { void installApp(); }}
+          aria-label="نصب اپلیکیشن الف"
+          className="fixed bottom-[88px] left-3 sm:bottom-6 sm:left-6 z-[95] inline-flex items-center gap-1.5 rounded-full border border-slate-400/25 bg-slate-950/90 px-3 py-2 text-[10px] font-bold text-slate-100 shadow-lg shadow-black/25 backdrop-blur-xl transition hover:border-slate-300/50 hover:bg-slate-900 active:scale-95"
+        >
+          <Download className="h-3.5 w-3.5 text-slate-300" />
+          <span>نصب اپ</span>
+        </button>
       )}
 
+      
+      {toast && typeof document !== 'undefined' && createPortal((
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/75 backdrop-blur-md px-5 py-8 animate-fadeIn"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setToast(null); }}
+        >
+          <section
+            role={toast.type === 'error' ? 'alertdialog' : 'dialog'}
+            aria-modal="true"
+            aria-live="assertive"
+            aria-labelledby="alef-message-title"
+            className={`relative w-full max-w-sm overflow-hidden rounded-[1.7rem] border p-5 text-center shadow-[0_28px_100px_rgba(0,0,0,.7)] ring-1 ring-white/10 animate-fadeIn ${
+              toast.type === 'error'
+                ? 'border-rose-400/35 bg-gradient-to-b from-[#321a28] via-[#171522] to-[#0b1020] text-white'
+                : 'border-emerald-400/30 bg-gradient-to-b from-[#12352f] via-[#101d28] to-[#0b1020] text-white'
+            }`}
+          >
+            <div className={`mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl border ${
+              toast.type === 'error' ? 'border-rose-300/25 bg-rose-400/10 text-rose-300' : 'border-emerald-300/25 bg-emerald-400/10 text-emerald-300'
+            }`}>
+              {toast.type === 'error' ? <AlertTriangle className="h-7 w-7"/> : <CheckCircle2 className="h-7 w-7"/>}
+            </div>
+            <h3 id="alef-message-title" className="mb-2 text-base font-black">{toast.type === 'error' ? 'نیاز به توجه' : 'عملیات انجام شد'}</h3>
+            <p className="text-sm leading-7 text-slate-200 break-words">{toast.msg}</p>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setToast(null)}
+              className={`mt-5 w-full rounded-xl py-3 text-sm font-black transition active:scale-[.98] ${
+                toast.type === 'error' ? 'bg-rose-500 text-white hover:bg-rose-400' : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+              }`}
+            >متوجه شدم</button>
+          </section>
+        </div>
+      ), document.body)}
+
       {/* صفحه پرداخت تیکارت */}
-      {customInvoice && (
-        <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-3xl flex items-center justify-center p-4 animate-fadeIn">
-          <div className="max-w-md w-full bg-slate-900 border border-amber-500/40 text-white rounded-3xl p-6 sm:p-7 shadow-2xl space-y-4 relative">
-            <button onClick={() => setCustomInvoice(null)} className="absolute top-4 left-4 p-2 text-slate-400 hover:text-white rounded-xl bg-white/10 transition z-10">
+      {customInvoice && typeof document !== 'undefined' && createPortal((
+        <div
+          className="fixed inset-0 z-[9999] bg-[#020617]/90 backdrop-blur-2xl flex items-center justify-center px-3 py-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] animate-fadeIn"
+          role="presentation"
+          data-alef-payment-modal="true"
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="alef-payment-dialog-title"
+            style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px)', WebkitOverflowScrolling: 'touch' }}
+            className="relative w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain bg-gradient-to-b from-[#111b31] via-slate-900 to-[#070d1b] border border-amber-300/35 text-white rounded-[1.4rem] p-3 sm:p-5 shadow-[0_30px_120px_rgba(0,0,0,0.8),0_0_45px_rgba(212,175,55,0.10)] space-y-2.5 ring-1 ring-white/10"
+          >
+            <button type="button" aria-label="بستن پنجره پرداخت" onClick={() => setCustomInvoice(null)} className="absolute top-3.5 left-3.5 p-2.5 text-slate-300 hover:text-white rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 transition z-30">
               <X className="w-4 h-4" />
             </button>
 
-            <div className="text-center space-y-1.5 border-b border-slate-800 pb-3">
-              <span className="text-[11px] bg-amber-500/15 text-amber-400 border border-amber-500/30 px-3.5 py-1 rounded-full font-black inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-amber-400" /> درگاه پرداخت امن کارت‌به‌کارت
-              </span>
-              <h3 className="text-xs font-bold text-slate-300 mt-2">کد پیگیری فاکتور: <span className="font-mono text-white font-black">{customInvoice.tracking_code}</span></h3>
+            <div className="sticky top-0 z-20 -mx-3 -mt-3 sm:-mx-5 sm:-mt-5 px-3 sm:px-5 pt-2.5 sm:pt-4 pb-2 bg-slate-900/95 backdrop-blur-xl border-b border-white/[0.07] rounded-t-[1.65rem]">
+              <div className="flex items-center justify-between gap-3 pr-9">
+                <div className="text-right min-w-0">
+                  <span className="text-[10px] sm:text-[11px] bg-amber-400/10 text-amber-300 border border-amber-300/20 px-3 py-1 rounded-full font-black inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5" /> پرداخت امن کارت‌به‌کارت
+                  </span>
+                  <h3 id="alef-payment-dialog-title" className="text-xs font-bold text-slate-300 mt-2 truncate">فاکتور پرداخت · <span className="font-mono text-white font-black">{customInvoice.tracking_code}</span></h3>
+                </div>
+                <span className="shrink-0 w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-300/20 grid place-items-center text-amber-300"><CreditCard className="w-4 h-4" /></span>
+              </div>
             </div>
 
-            <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت پرداخت به پایان رسید.', 'error'); setCustomInvoice(null); try { sessionStorage.removeItem('alef_pending_payment'); } catch {} }} />
+            <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت نگه‌داشت موقت نوبت تمام شد؛ اگر پرداختی انجام نشده باشد، زمان دوباره آزاد می‌شود.', 'error'); setCustomInvoice(null); try { sessionStorage.removeItem('alef_pending_payment'); } catch {} void loadData(); }} />
 
-            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 text-center space-y-2.5">
+            <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-3 sm:p-4 rounded-2xl border border-amber-400/15 text-center space-y-2.5 shadow-inner">
               <div className="space-y-1">
                 <span className="text-[11px] text-slate-400 block font-medium">مبلغ دقیق قابل واریز (با رقم یکتا):</span>
-                <div className="text-2xl font-black text-amber-400 font-mono">
+                <div className="text-2xl sm:text-3xl font-black text-amber-300 font-mono tracking-tight drop-shadow-[0_0_18px_rgba(251,191,36,0.16)]">
                   {customInvoice.unique_amount_toman?.toLocaleString('fa-IR')} <span className="text-xs font-normal text-slate-300">تومان</span>
                 </div>
                 <div className="text-sm font-bold text-emerald-400 font-mono">
@@ -969,12 +1040,12 @@ export default function BookingPage() {
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-blue-950/80 to-slate-900 p-4 rounded-2xl border border-blue-800/50 space-y-2.5">
+            <div className="bg-gradient-to-br from-blue-950/80 via-slate-900 to-slate-950 p-3 sm:p-3.5 rounded-2xl border border-blue-400/20 space-y-2.5 shadow-inner">
               <div className="flex justify-between items-center text-xs text-blue-300">
                 <span>شماره کارت مقصد ({customInvoice.bank_name}):</span>
                 <span className="font-bold text-white">{customInvoice.card_holder}</span>
               </div>
-              <div className="font-mono text-xl font-black tracking-widest text-white text-center py-1.5 bg-black/40 rounded-xl border border-blue-500/20">
+              <div className="font-mono text-lg sm:text-xl font-black tracking-widest text-white text-center py-1.5 bg-black/40 rounded-xl border border-blue-500/20">
                 {customInvoice.card_number}
               </div>
               <button onClick={() => { navigator.clipboard.writeText(customInvoice.card_number); showToast('شماره کارت کپی شد ✓', 'success'); }} className="w-full bg-blue-600 hover:bg-blue-500 text-white text-xs py-2.5 rounded-xl font-bold transition flex items-center justify-center gap-2">
@@ -982,7 +1053,7 @@ export default function BookingPage() {
               </button>
             </div>
 
-            <div className="bg-emerald-500/10 border border-emerald-500/30 p-3.5 rounded-2xl flex items-center gap-3 text-right">
+            <div className="bg-emerald-500/10 border border-emerald-500/30 p-2.5 rounded-xl flex items-center gap-2.5 text-right">
               <RefreshCw className="w-5 h-5 text-emerald-400 animate-spin shrink-0" />
               <div className="space-y-0.5">
                 <p className="text-xs font-bold text-emerald-300">در انتظار تأیید خودکار واریز...</p>
@@ -990,16 +1061,16 @@ export default function BookingPage() {
               </div>
             </div>
 
-            <button onClick={() => { void checkCurrentPayment(true); }} className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-black transition flex items-center justify-center gap-2">
+            <button onClick={() => { void checkCurrentPayment(true); }} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-black transition flex items-center justify-center gap-2">
               <RefreshCw className="w-4 h-4" /> بررسی وضعیت پرداخت
             </button>
             <p className="text-[10px] text-slate-400 text-center">وضعیت پرداخت به‌صورت خودکار بررسی می‌شود؛ پس از تأیید درگاه، رسید موفقیت بدون نیاز به کلیک نمایش داده خواهد شد.</p>
             <button onClick={() => setCustomInvoice(null)} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition">
               بستن صفحه پرداخت
             </button>
-          </div>
+          </section>
         </div>
-      )}
+      ), document.body)}
 
       {/* رسید کامل موفقیت با دکمه اسکرین‌شات */}
       {receipt && (
@@ -1186,16 +1257,18 @@ export default function BookingPage() {
             <a href="#booking-start" className="alef-primary-cta">انتخاب زمان و رزرو <ArrowUpLeft size={17}/></a>
             <a href="#gallery" className="alef-text-link">دیدن نمونه‌کارها <ArrowLeft size={15}/></a>
           </div>
-          <div className="alef-hero-meta"><span><b>{availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{(db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
+          <div className="alef-hero-meta"><span><b>{!isDataLoaded ? '…' : dataLoadError ? '—' : availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{!isDataLoaded ? '…' : dataLoadError ? '—' : (db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
         </div>
         <div className="alef-hero-visual alef-barber-visual" aria-label="هویت بصری استودیوی پیرایش مردانه الف">
-          <div className="alef-visual-grid" aria-hidden="true"/>
-          <div className="alef-visual-orbit alef-visual-orbit-one" aria-hidden="true"/>
-          <div className="alef-visual-orbit alef-visual-orbit-two" aria-hidden="true"/>
-          <div className="alef-chair-emblem"><div className="alef-chair-ring"><Scissors className="alef-chair-scissors" size={30}/><span>AB</span></div><div className="alef-chair-base"/></div>
-          <div className="alef-visual-side-label">GROOMING · CRAFT · DETAIL</div>
-          <div className="alef-image-caption"><span>THE ALEF EXPERIENCE</span><b>استایل مردانه؛ با امضای شما</b></div>
-          <div className="alef-image-index">01 <i/> 03</div>
+          <div className="alef-pole-backlight" aria-hidden="true"/>
+          <div className="alef-pole-scene" role="img" aria-label="میله کلاسیک آرایشگاه با نوارهای قرمز، سفید و آبی در حال چرخش">
+            <div className="alef-pole-cap alef-pole-cap-top"/>
+            <div className="alef-pole-cylinder"><div className="alef-pole-stripes"/></div>
+            <div className="alef-pole-cap alef-pole-cap-bottom"/>
+            <div className="alef-pole-reflection"/>
+          </div>
+          <div className="alef-pole-side-copy"><span>BARBER SHOP · EST. ALEF</span><b>هنر پیرایش مردانه</b><small>PRECISION · STYLE · DETAIL</small></div>
+          <div className="alef-pole-floor-glow" aria-hidden="true"/>
         </div>
       </section>
       <div className="alef-trust-strip" aria-label="ویژگی‌های خدمات">
@@ -1212,6 +1285,9 @@ export default function BookingPage() {
             <button type="button" className="alef-welcome-primary" onClick={() => { setShowWelcome(false); setTimeout(() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>
               شروع نوبت‌دهی <ArrowUpLeft size={17}/>
             </button>
+            {!isStandalone && <button type="button" onClick={() => { void installApp(); }} className="mx-auto mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-400/25 bg-slate-500/10 px-3 py-2 text-[10px] font-bold text-current/80 transition hover:bg-slate-500/15">
+              <Download className="h-3.5 w-3.5"/> نصب اپلیکیشن
+            </button>}
             <button type="button" className="alef-welcome-secondary" onClick={() => setShowWelcome(false)}>فعلاً فقط مشاهده می‌کنم</button>
           </div>
         </div>
@@ -1445,11 +1521,7 @@ export default function BookingPage() {
                 اعمال
               </button>
             </form>
-            {discountMsg && (
-              <p className={`text-[11px] font-bold mt-1 ${discountMsg.type === 'ok' ? 'text-emerald-500' : 'text-rose-500'}`}>
-                {discountMsg.text}
-              </p>
-            )}
+
           </div>
         )}
 
@@ -1567,10 +1639,12 @@ export default function BookingPage() {
           </div>
         </section>
       </div>
-      <div className="alef-mobile-booking-bar">
-        <div><small>زمان مناسب خود را انتخاب کنید</small><b>رزرو آنلاین الف</b></div>
-        <a href="#booking-start">شروع رزرو <ArrowUpLeft size={16}/></a>
-      </div>
+      {!customInvoice && !receipt && (
+        <div className="alef-mobile-booking-bar">
+          <div><small>زمان مناسب خود را انتخاب کنید</small><b>رزرو آنلاین الف</b></div>
+          <a href="#booking-start">شروع رزرو <ArrowUpLeft size={16}/></a>
+        </div>
+      )}
 
     </main>
   );

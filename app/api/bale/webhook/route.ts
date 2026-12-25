@@ -20,7 +20,7 @@ const localWebhookLocks = new Set<string>();
 const localWebhookDone = new Set<string>();
 let localReservationBusy = false;
 type Obj = Record<string, any>;
-type Role = 'owner' | 'barber' | 'customer';
+type Role = 'owner' | 'admin' | 'barber' | 'customer';
 
 function redis(): Redis | null {
   if (!redisClient && redisUrl) redisClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, connectTimeout: 5000, lazyConnect: true });
@@ -180,42 +180,61 @@ function shamsiDays() {
   return out;
 }
 function barberList(db: Obj) { return (db.operators || []).filter((x: Obj) => ['barber', 'operator'].includes(String(x.role || '').toLowerCase()) && String(x.username || '').toLowerCase() !== 'admin' && Number(x.id) !== 99); }
+function adminPermissions(db: Obj, senderId: string): string[] {
+  const item = (db.bale_admins || []).find((x: Obj) => String(x.chat_id || '') === senderId && x.active !== false);
+  return Array.isArray(item?.permissions) ? item.permissions.map((x: any) => String(x)) : [];
+}
 function actorFor(db: Obj, senderId: string): { role: Role; operator?: Obj } {
   if (String(process.env.BALE_OWNER_CHAT_ID || '').trim() === senderId && senderId) return { role: 'owner' };
+  const admin = (db.bale_admins || []).find((x: Obj) => String(x.chat_id || '') === senderId && x.active !== false);
+  if (admin) return { role: 'admin', operator: admin };
   const op = (db.operators || []).find((x: Obj) => String(x.bale_chat_id || '').trim() === senderId);
   if (!op) return { role: 'customer' };
-  if (['developer', 'owner'].includes(String(op.role).toLowerCase()) || String(op.username || '').toLowerCase() === 'admin' || Number(op.id) === 99) return { role: 'owner', operator: op };
+  if (['developer', 'owner'].includes(String(op.role).toLowerCase())) return { role: 'owner', operator: op };
   if (['barber', 'operator'].includes(String(op.role).toLowerCase())) return { role: 'barber', operator: op };
   return { role: 'customer' };
 }
 function keyboard(role: Role) {
-  const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
   if (role === 'owner') return { inline_keyboard: [
-    [{ text: '📊 آمار کل سالن', callback_data: 'owner:stats' }, { text: '💰 گزارش درآمد تفکیکی', callback_data: 'owner:revenue' }],
-    [{ text: '📅 همه نوبت‌ها', callback_data: 'owner:bookings' }],
-    [{ text: '👥 مدیریت آرایشگران', callback_data: 'owner:staff' }, { text: '✂️ خدمات سالن', callback_data: 'owner:services' }],
-    [{ text: '🕒 شیفت‌ها و تعطیلات', callback_data: 'owner:shifts' }, { text: '🎟 تخفیف‌ها', callback_data: 'owner:discounts' }],
-    [{ text: '🖼 نمونه‌کارها', callback_data: 'owner:portfolio' }, { text: '💳 وضعیت پرداخت‌ها', callback_data: 'owner:payments' }],
-    [{ text: '🏢 اطلاعات سالن', callback_data: 'owner:info' }, { text: '⚙️ وضعیت سیستم', callback_data: 'owner:system' }],
-    [{ text: '🧩 مدیریت مستقل در بله', callback_data: 'mg:home' }, { text: '❔ راهنما', callback_data: 'help' }]
+    [{ text: '📊 داشبورد سالن', callback_data: 'owner:stats' }, { text: '💰 درآمد و تسویه', callback_data: 'owner:revenue' }],
+    [{ text: '📅 نوبت‌های امروز', callback_data: 'owner:today' }, { text: '⏳ در انتظار پرداخت', callback_data: 'owner:pending' }],
+    [{ text: '🗓 همه نوبت‌ها', callback_data: 'owner:bookings' }, { text: '💳 گزارش پرداخت‌ها', callback_data: 'owner:payments' }],
+    [{ text: '👥 مدیریت تیم', callback_data: 'owner:staff' }, { text: '✂️ خدمات و تعرفه‌ها', callback_data: 'owner:services' }],
+    [{ text: '🛡️ مدیران اجرایی', callback_data: 'owner:admins' }, { text: '🧩 مدیریت در بله', callback_data: 'mg:home' }],
+    [{ text: '🕒 شیفت و تعطیلات', callback_data: 'owner:shifts' }, { text: '🎟 کدهای تخفیف', callback_data: 'owner:discounts' }],
+    [{ text: '🖼 گالری نمونه‌کار', callback_data: 'owner:portfolio' }, { text: '🏢 تنظیمات سالن', callback_data: 'owner:info' }],
+    [{ text: '🧩 پنل مدیریت پیشرفته', callback_data: 'mg:home' }, { text: '⚙️ سلامت سیستم', callback_data: 'owner:system' }],
+    [{ text: '❔ راهنما', callback_data: 'help' }]
+  ] };
+  if (role === 'admin') return { inline_keyboard: [
+    [{ text: '📅 برنامه امروز سالن', callback_data: 'admin:today' }, { text: '🗓 نوبت‌های اخیر', callback_data: 'admin:bookings' }],
+    [{ text: '⏳ در انتظار پرداخت', callback_data: 'admin:pending' }, { text: '👥 فهرست تیم', callback_data: 'admin:staff' }],
+    [{ text: '✂️ خدمات و تعرفه‌ها', callback_data: 'admin:services' }, { text: '🕒 شیفت و تعطیلات', callback_data: 'admin:shifts' }],
+    [{ text: '🖼 نمونه‌کارها', callback_data: 'admin:portfolio' }, { text: '🔗 شناسه حساب', callback_data: 'mg:myid' }],
+    [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   if (role === 'barber') return { inline_keyboard: [
-    [{ text: '📅 نوبت‌های من', callback_data: 'barber:bookings' }, { text: '📊 عملکرد من', callback_data: 'barber:stats' }],
-    [{ text: '✂️ خدمات من', callback_data: 'barber:services' }, { text: '🕒 شیفت‌ها', callback_data: 'barber:shifts' }],
-    [{ text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }, { text: '🎟 تخفیف‌ها', callback_data: 'barber:discounts' }],
-    [{ text: '👤 پروفایل من', callback_data: 'barber:profile' }, { text: '🧩 مدیریت مستقل در بله', callback_data: 'mg:home' }],
-    [{ text: '🔗 شناسه اتصال حساب', callback_data: 'mg:myid' }],
+    [{ text: '📅 برنامه امروز من', callback_data: 'barber:today' }, { text: '🗓 نوبت‌های من', callback_data: 'barber:bookings' }],
+    [{ text: '📊 درآمد و عملکرد', callback_data: 'barber:stats' }, { text: '✂️ خدمات من', callback_data: 'barber:services' }],
+    [{ text: '🕒 شیفت و تعطیلات', callback_data: 'barber:shifts' }, { text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }],
+    [{ text: '🎟 تخفیف‌های من', callback_data: 'barber:discounts' }, { text: '👤 پروفایل من', callback_data: 'barber:profile' }],
+    [{ text: '🧩 مدیریت در بله', callback_data: 'mg:home' }, { text: '🔗 اتصال حساب', callback_data: 'mg:myid' }],
     [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   return { inline_keyboard: [
-    [{ text: '📅 رزرو نوبت', callback_data: 'book:start' }, { text: '📋 نوبت‌های من', callback_data: 'customer:bookings' }],
-    [{ text: '✂️ خدمات و قیمت‌ها', callback_data: 'public:services' }, { text: '💈 آرایشگران', callback_data: 'public:barbers' }],
-    [{ text: '🔎 پیگیری نوبت', callback_data: 'customer:track' }, { text: '☎️ ارتباط با سالن', callback_data: 'public:contact' }],
-    [{ text: '📆 شروع رزرو در همین ربات', callback_data: 'book:start' }, { text: '❔ راهنما', callback_data: 'help' }]
+    [{ text: '✂️ رزرو نوبت جدید', callback_data: 'book:start' }, { text: '📋 نوبت‌های من', callback_data: 'customer:bookings' }],
+    [{ text: '💈 انتخاب آرایشگر', callback_data: 'public:barbers' }, { text: '💎 خدمات و قیمت‌ها', callback_data: 'public:services' }],
+    [{ text: '🔎 پیگیری رزرو', callback_data: 'customer:track' }, { text: '☎️ تماس با سالن', callback_data: 'public:contact' }],
+    [{ text: '🔔 اتصال شماره و دریافت رسید', callback_data: 'customer:link' }],
+    [{ text: '❔ راهنمای رزرو', callback_data: 'help' }]
   ] };
 }
 function menuText(role: Role, op?: Obj) {
-  return `✦ A L E F   B A R B E R ✦\nسالن پیرایش الف\n━━━━━━━━━━━━━━━━━━\n${role === 'owner' ? '👑 پنل مدیر کل' : role === 'barber' ? `💈 پنل اختصاصی ${op?.name || 'آرایشگر'}` : 'به سامانه رزرو و خدمات سالن خوش آمدید'}\n\n${role === 'customer' ? 'برای رزرو نوبت یا مشاهده خدمات یکی از گزینه‌ها را انتخاب کنید.' : 'دسترسی‌های مجاز حساب شما در منوی زیر فعال است.'}`;
+  const line = '━━━━━━━━━━━━━━━━━━';
+  if (role === 'owner') return `👑  مدیر کل / برنامه‌نویس الف\n${line}\nمرکز فرماندهی و توسعه سالن\n\n⚡ دسترسی سریع به عملیات روزانه، درآمد، نوبت‌ها و تیم\n\n🛡️ نشست مدیریتی شما فعال است.\nاز داشبورد زیر یک بخش را انتخاب کن.`;
+  if (role === 'admin') return `🛡️  پنل اجرایی الف\n${line}\nدسترسی مدیریتی محدود و ثبت‌شده\n\n📅 پیگیری برنامه و نوبت‌ها\n✂️ مشاهده خدمات و تیم\n🕒 مشاهده شیفت‌ها و نمونه‌کارها\n\nدسترسی مالی و تنظیمات اصلی فقط در اختیار مدیر کل / برنامه‌نویس است.`;
+  if (role === 'barber') return `💈  سالن پیرایش الف\n${line}\nپنل اختصاصی ${op?.name || 'همکار'}\n\n📅 برنامه و نوبت‌ها\n📊 عملکرد و درآمد\n🖼 نمونه‌کار و پروفایل\n\nاطلاعات این بخش فقط مربوط به حساب خودت است.`;
+  return `✦  A L E F   B A R B E R  ✦\n${line}\nبه تجربه رزرو آنلاین الف خوش آمدی 🌟\n\n✂️ انتخاب خدمت و آرایشگر\n📅 مشاهده ساعت‌های آزاد و رزرو\n🔔 دریافت رسید و یادآوری در بله\n\nبرای شروع، یکی از گزینه‌های زیر را انتخاب کن.`;
 }
 function slotList(db: Obj, opId: number, date: string, duration: number) {
   if ((db.off_days || []).some((x: Obj) => Number(x.operator_id) === opId && x.date === date)) return [];
@@ -297,6 +316,12 @@ async function bookingCallback(token: string, chat: string, sender: string, db: 
   }
   return send(token, chat, 'مرحله رزرو شناخته نشد. /book را دوباره بزن.');
 }
+function jalaliTodayKey() {
+  const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Tehran' }).formatToParts(new Date());
+  const get = (key: string) => parts.find((part) => part.type === key)?.value || '';
+  const year = get('year'), month = get('month'), day = get('day');
+  return year && month && day ? `${year}/${month}/${day}` : '';
+}
 function jalaliMonthKey() {
   const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit' }).formatToParts(new Date());
   const year = parts.find((part) => part.type === 'year')?.value || '';
@@ -376,15 +401,59 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
   if(data.startsWith('mg:')){if(role!=='owner'&&role!=='barber')return send(token,chat,'دسترسی مجاز نیست.');return manageAction(token,chat,sender,db,role,op,data);}
   const ownId = Number(op?.id); const isOwner = role === 'owner';
   if (data === 'menu') return send(token, chat, menuText(role, op), keyboard(role));
+  if (data === 'customer:link' && role === 'customer') {
+    await setSession(chat, { step: 'customer_link_phone' });
+    return send(token, chat, '🔔 اتصال امن شماره تماس\\n\\nبرای دریافت رسید پرداخت، یادآوری نوبت و مشاهده رزروهای سایت در همین گفت‌وگو، شماره‌ای را که هنگام رزرو وارد می‌کنی به اشتراک بگذار.\\n\\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', {
+      keyboard: [[{ text: '📲 اشتراک‌گذاری شماره خودم', request_contact: true }], [{ text: 'انصراف' }]],
+      resize_keyboard: true,
+      one_time_keyboard: true
+    });
+  }
   if (data === 'help') return send(token, chat, role === 'owner' ? '👑 مدیریت سالن، پرسنل، خدمات، شیفت‌ها، تخفیف‌ها و نوبت‌ها از داخل همین ربات انجام می‌شود. از دکمه «مدیریت مستقل در بله» استفاده کن.' : role === 'barber' ? '💈 خدمات، شیفت‌ها، تعطیلات، تخفیف، نمونه‌کار و اطلاعات حساب را از منوی «مدیریت مستقل در بله» انجام بده. نیازی به سایت یا دستور متنی نیست.' : 'برای رزرو نوبت، پیگیری، مشاهده خدمات و آرایشگران از دکمه‌های همین ربات استفاده کن.');
   if (data === 'public:services') { const rows = (db.services || []).map((s: Obj) => { const b = (db.operators || []).find((x: Obj) => Number(x.id) === Number(s.operator_id)); return `• ${s.title} — ${toman(s.price)} / ${s.duration || 30} دقیقه (${b?.name || 'آرایشگر'})`; }); return send(token, chat, rows.length ? `✂️ خدمات و تعرفه‌ها\n\n${rows.join('\n')}` : 'خدمتی ثبت نشده است.', keyboard(role)); }
   if (data === 'public:barbers') { const rows = barberList(db); return send(token, chat, rows.length ? `💈 آرایشگران\n\n${rows.map((x: Obj) => `• ${x.name}`).join('\n')}` : 'آرایشگری ثبت نشده است.', keyboard(role)); }
   if (data === 'public:contact') { const i = db.salon_info || {}; return send(token, chat, `☎️ ارتباط با سالن\nتلفن: ${i.phone || '-'}\nآدرس: ${i.address || '-'}\nاینستاگرام: ${i.instagram || '-'}\nنقشه: ${i.map_url || '-'}\n\n📌 قوانین مراجعه\n${i.arrival_rule || ''}\n${i.cancellation_rule || ''}`); }
   if (data === 'customer:track') { await setSession(chat, { step: 'track' }); return send(token, chat, 'کد پیگیری نوبت را ارسال کن:'); }
   if (data === 'customer:bookings') { const list = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender).slice(0, 10); return send(token, chat, list.length ? `📋 نوبت‌های ثبت‌شده با همین حساب بله:\n\n${list.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی به حساب بله شما متصل نیست. برای نوبت‌های قبلی از کد پیگیری /status استفاده کن.', keyboard(role)); }
+  if (data.startsWith('admin:')) {
+    if (role !== 'admin') return send(token, chat, '⛔ دسترسی این بخش برای حساب شما فعال نیست.');
+    const part = data.split(':')[1];
+    const permissions = adminPermissions(db, sender);
+    const needs: Record<string, string> = { today: 'bookings', bookings: 'bookings', pending: 'bookings', staff: 'staff', services: 'services', shifts: 'schedule', portfolio: 'portfolio' };
+    const required = needs[part];
+    if (!required || !permissions.includes(required)) return send(token, chat, '⛔ این قابلیت در سطح دسترسی شما فعال نشده است.', keyboard(role));
+    if (part === 'today') {
+      const today = jalaliTodayKey();
+      const rows = (db.bookings || []).filter((b: Obj) => !b.is_test && b.date === today && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+      return send(token, chat, `📅 برنامه امروز سالن\\n${today}\\n\\n${rows.map((b: Obj) => bookingText(b, db)).join('\\n\\n━━━━━━━━━━\\n\\n') || 'امروز نوبتی ثبت نشده است.'}`, keyboard(role));
+    }
+    if (part === 'bookings' || part === 'pending') {
+      const rows = (db.bookings || []).filter((b: Obj) => !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()) && (part !== 'pending' || !paid(b))).sort((a: Obj, b: Obj) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 20);
+      return send(token, chat, `${part === 'pending' ? '⏳ در انتظار پرداخت' : '🗓 نوبت‌های اخیر'}\\n\\n${rows.map((b: Obj) => bookingText(b, db)).join('\\n\\n━━━━━━━━━━\\n\\n') || 'موردی وجود ندارد.'}`, keyboard(role));
+    }
+    if (part === 'staff') return send(token, chat, `👥 تیم سالن\\n\\n${barberList(db).map((x: Obj) => `• ${x.name} | ${x.username || '—'}`).join('\\n') || 'تیمی ثبت نشده است.'}`, keyboard(role));
+    if (part === 'services') return send(token, chat, `✂️ خدمات\\n\\n${(db.services || []).map((x: Obj) => `• ${x.title} | ${toman(x.price)} | ${x.duration || 30} دقیقه`).join('\\n') || 'خدمتی ثبت نشده است.'}`, keyboard(role));
+    if (part === 'shifts') return send(token, chat, `🕒 شیفت‌ها\\n\\n${(db.intervals || []).slice(0, 30).map((x: Obj) => `${x.date} | ${x.start_time}-${x.end_time} | ${(db.operators || []).find((o: Obj) => Number(o.id) === Number(x.operator_id))?.name || '—'}`).join('\\n') || 'شیفتی ثبت نشده است.'}`, keyboard(role));
+    if (part === 'portfolio') return send(token, chat, `🖼 نمونه‌کارها\\n\\n${(db.portfolios || []).slice(0, 30).map((x: Obj) => `${x.id} | ${x.title}`).join('\\n') || 'نمونه‌کاری ثبت نشده است.'}`, keyboard(role));
+  }
   if (data.startsWith('owner:')) {
     if (!isOwner) return send(token, chat, '⛔ این بخش فقط برای مدیر کل است.');
     const part = data.split(':')[1];
+    if (part === 'today') {
+      const today = jalaliTodayKey();
+      const rows = (db.bookings || []).filter((b: Obj) => !b.is_test && b.date === today && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+      const paidCount = rows.filter(paid).length;
+      const body = rows.map((b: Obj) => {
+        const name = (db.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id))?.name || b.operator_name || '—';
+        return `• ${b.start_time || '—'} | ${b.customer_name || 'مشتری'} | ${name} | ${paid(b) ? '✅' : '🕓'}`;
+      }).join('\\n') || 'برای امروز نوبتی ثبت نشده است.';
+      return send(token, chat, `📅 برنامه امروز سالن\\n${today}\\n\\n👥 تعداد نوبت: ${rows.length} | پرداخت موفق: ${paidCount}\\n\\n${body}`, keyboard(role));
+    }
+    if (part === 'pending') {
+      const rows = (db.bookings || []).filter((b: Obj) => !b.is_test && !paid(b) && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 15);
+      const total = rows.reduce((sum: number, b: Obj) => sum + Number(b.amount || 0), 0);
+      return send(token, chat, `⏳ نوبت‌های در انتظار پرداخت\\nتعداد: ${rows.length} | مبلغ این فهرست: ${toman(total)}\\n\\n${rows.map((b: Obj) => bookingText(b, db)).join('\\n\\n━━━━━━━━━━\\n\\n') || 'موردی وجود ندارد.'}`, keyboard(role));
+    }
     if (part === 'stats') { const all = db.bookings || []; const paidRows = all.filter(paid); const revenue = paidRows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0); return send(token, chat, `📊 گزارش کل سالن\n\n👥 آرایشگران: ${barberList(db).length}\n📅 کل نوبت‌ها: ${all.length}\n✅ پرداخت‌شده: ${paidRows.length}\n🕓 در انتظار پرداخت: ${all.length - paidRows.length}\n💰 مجموع پرداخت موفق: ${toman(revenue)}`, keyboard(role)); }
     if (part === 'revenue') {
       const month = jalaliMonthKey();
@@ -407,6 +476,11 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
       return send(token, chat, `📈 گزارش تفصیلی درآمد سالن\nماه شمسی: ${month}\n\n💰 درآمد قطعی کل: ${toman(total(monthRows))}\n🧾 تعداد پرداخت موفق: ${monthRows.length}\n📚 مجموع پرداخت‌های تمام دوره‌ها: ${toman(total(paidRows))}\n\n👥 سهم هر آرایشگر در ماه جاری:\n${staffText}\n\n🧾 آخرین ریز پرداخت‌ها:\n${detailText}\n\nℹ️ فقط پرداخت‌های تأییدشده محاسبه شده‌اند؛ نوبت آزمایشی و لغوشده حذف شده است.`, keyboard(role));
     }
     if (part === 'bookings') { const all = (db.bookings || []).slice().sort((a: Obj, b: Obj) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 15); return send(token, chat, all.length ? `📅 آخرین نوبت‌ها\n\n${all.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی ثبت نشده است.', keyboard(role)); }
+    if (part === 'admins') {
+      const admins = (db.bale_admins || []).filter((x: Obj) => x.active !== false);
+      const lines = admins.map((x: Obj) => `• ${x.name || 'مدیر اجرایی'} | شناسه: ${x.chat_id} | دسترسی: ${(x.permissions || []).join('، ') || 'بدون دسترسی'}`).join('\\n') || 'هنوز مدیری تعریف نشده است.';
+      return send(token, chat, `🛡️ مدیران اجرایی\\n\\n${lines}\\n\\nافزودن مدیر:\\n/adminadd شناسه‌بله|نام|bookings,schedule,services,portfolio\\n\\nحذف دسترسی:\\n/admindel شناسه‌بله\\n\\nدسترسی مالی، تنظیمات اصلی و مدیریت مدیران فقط با مدیر کل است.`, keyboard(role));
+    }
     if (part === 'staff') { const rows = barberList(db); return send(token, chat, rows.length ? `👥 آرایشگران\n\n${rows.map((x: Obj) => `${x.name} | ${x.username || x.id} | بله: ${x.bale_chat_id || 'وصل نیست'}`).join('\n')}` : 'آرایشگری ثبت نشده است.', keyboard(role)); }
     if (part === 'services') return send(token, chat, (db.services || []).map((s: Obj) => `${s.title} | ${toman(s.price)} | آرایشگر: ${(db.operators || []).find((x: Obj) => Number(x.id) === Number(s.operator_id))?.name || '-'}`).join('\n') || 'خدمتی ثبت نشده است.', keyboard(role));
     if (part === 'info') { const i = db.salon_info || {}; return send(token, chat, `🏢 اطلاعات سالن\nنام: ${i.name || 'سالن پیرایش الف'}\nتلفن: ${i.phone || '-'}\nآدرس: ${i.address || '-'}\nاینستاگرام: ${i.instagram || '-'}\nنقشه: ${i.map_url || '-'}\n\nبرای ویرایش: /setinfo phone|address|instagram|map|welcome`); }
@@ -439,6 +513,11 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
   if (data.startsWith('barber:')) {
     if (role !== 'barber' || !op) return send(token, chat, '⛔ این بخش مخصوص آرایشگر متصل‌شده است.');
     const part = data.split(':')[1];
+    if (part === 'today') {
+      const today = jalaliTodayKey();
+      const rows = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId && !b.is_test && b.date === today && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+      return send(token, chat, `📅 برنامه امروز شما\\n${today}\\n\\n${rows.map((b: Obj) => bookingText(b, db)).join('\\n\\n━━━━━━━━━━\\n\\n') || 'امروز نوبتی برای شما ثبت نشده است.'}`, keyboard(role));
+    }
     if (part === 'bookings') { const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId).slice(0, 15); return send(token, chat, list.length ? `📅 نوبت‌های شما\n\n${list.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی برای شما ثبت نشده است.', keyboard(role)); }
     if (part === 'stats') {
       const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()));
@@ -505,6 +584,8 @@ async function checkPayment(token: string, chat: string, sender: string, role: R
 }
 async function processText(token: string, chat: string, sender: string, text: string, db: Obj, role: Role, op: Obj | undefined, request: Request) {
   const session = await getSession(chat); const owner = role === 'owner'; const barber = role === 'barber' && Boolean(op); const ownId = Number(op?.id);
+  const adminPerms = role === 'admin' ? adminPermissions(db, sender) : [];
+  const canAdmin = (permission: string) => role === 'admin' && adminPerms.includes(permission);
 
   if(session.mg && (barber||owner) && !text.startsWith('/')){
    const step=String(session.mg);const target=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(session.operator_id||ownId));
@@ -529,23 +610,44 @@ async function processText(token: string, chat: string, sender: string, text: st
    if(step==='advance'){const n=Number(text);if(!Number.isInteger(n)||n<0||n>168||!target)return send(token,chat,'عدد باید بین ۰ تا ۱۶۸ باشد.');target.min_advance_hours=n;await saveDb(db);await clearSession(chat);return send(token,chat,'✅ تنظیم ذخیره شد.',manageKeyboard(role));}
    if(step==='salon_phone'&&owner){db.salon_info=db.salon_info||{};db.salon_info.phone=text;await saveDb(db);await clearSession(chat);return send(token,chat,'✅ شماره سالن ذخیره شد.',manageKeyboard(role));}
   }
+  if (text.startsWith('/adminadd ') && owner) {
+    const a = text.slice(10).split('|').map((x: string) => x.trim());
+    const allowed = ['bookings', 'schedule', 'services', 'portfolio', 'staff'];
+    const perms = (a[2] || '').split(',').map((x: string) => x.trim()).filter((x: string) => allowed.includes(x));
+    if (a.length !== 3 || !/^\\d{3,30}$/.test(a[0]) || !a[1] || !perms.length) return send(token, chat, 'فرمت: /adminadd شناسه‌بله|نام|bookings,schedule,services,portfolio,staff');
+    db.bale_admins = Array.isArray(db.bale_admins) ? db.bale_admins : [];
+    if (String(process.env.BALE_OWNER_CHAT_ID || '') === a[0]) return send(token, chat, 'این شناسه مدیر کل است و نیازی به تعریف مدیر اجرایی ندارد.');
+    const existing = db.bale_admins.find((x: Obj) => String(x.chat_id) === a[0]);
+    if (existing) { existing.name = a[1]; existing.permissions = perms; existing.active = true; }
+    else db.bale_admins.push({ chat_id: a[0], name: a[1], permissions: perms, active: true, created_at: new Date().toISOString(), created_by: sender });
+    await saveDb(db);
+    return send(token, chat, `✅ دسترسی مدیر اجرایی ${a[1]} ثبت شد.\\nمجوزها: ${perms.join('، ')}\\nبرای فعال‌شدن، کاربر /start را در ربات بفرستد.`, keyboard(role));
+  }
+  if (text.startsWith('/admindel ') && owner) {
+    const id = text.slice(10).trim();
+    const item = (db.bale_admins || []).find((x: Obj) => String(x.chat_id) === id);
+    if (!item) return send(token, chat, 'مدیر اجرایی پیدا نشد.');
+    item.active = false; item.revoked_at = new Date().toISOString(); item.revoked_by = sender;
+    await saveDb(db);
+    return send(token, chat, '✅ دسترسی مدیر اجرایی غیرفعال شد.', keyboard(role));
+  }
   const managedOperator = (username: string) => (db.operators || []).find((x: Obj) => String(x.username || '').toLowerCase() === username.trim().toLowerCase() && ['barber', 'operator'].includes(String(x.role || '').toLowerCase()));
   if (text.startsWith('/addoperator ') && owner) { const a = text.slice(13).split('|').map(x => x.trim()); if (a.length !== 3 || !a[0] || !/^[a-zA-Z0-9_]{3,30}$/.test(a[1]) || !/^\d{11}$/.test(a[2])) return send(token, chat, 'فرمت: /addoperator نام|username|موبایل'); if ((db.operators || []).some((x: Obj) => String(x.username).toLowerCase() === a[1].toLowerCase())) return send(token, chat, 'این نام‌کاربری قبلاً استفاده شده است.'); const id = Math.max(0, ...(db.operators || []).map((x: Obj) => Number(x.id) || 0)) + 1; const password = randomBytes(9).toString('base64url'); db.operators = db.operators || []; db.operators.push({ id, name: a[0], username: a[1], password: hashPassword(password), phone: a[2], role: 'operator', min_advance_hours: 0, bale_chat_id: '' }); await saveDb(db); return send(token, chat, `✅ اپراتور ساخته شد.\nنام: ${a[0]}\nنام‌کاربری: ${a[1]}\nرمز موقت: ${password}\nشناسه: ${id}\nبرای اتصال بله، /id را بفرستد و شناسه را با /setchat ثبت کن.`); }
   if (text.startsWith('/setchat ') && owner) { const a = text.slice(9).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 2 || !/^\d{3,30}$/.test(a[1])) return send(token, chat, 'فرمت: /setchat username|شناسه‌بله'); target.bale_chat_id = a[1]; await saveDb(db); return send(token, chat, `✅ حساب بله برای ${target.name} متصل شد.`); }
-  if (text.startsWith('/addservice ') && owner) { const a = text.slice(12).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 4 || !a[1] || !/^\d+$/.test(a[2]) || !/^\d+$/.test(a[3]) || Number(a[2]) < 5) return send(token, chat, 'فرمت: /addservice username|عنوان|مدت‌دقیقه|قیمت‌تومان'); db.services = db.services || []; const item = { id: `srv_${Date.now()}`, operator_id: Number(target.id), title: a[1], duration: Number(a[2]), price: Number(a[3]) }; db.services.push(item); await saveDb(db); return send(token, chat, `✅ خدمت برای ${target.name} ثبت شد. شناسه: ${item.id}`); }
-  if (text.startsWith('/editservice ') && owner) { const a = text.slice(13).split('|').map(x => x.trim()); const item = (db.services || []).find((x: Obj) => String(x.id) === a[0]); if (!item || a.length !== 4 || !a[1] || !/^\d+$/.test(a[2]) || !/^\d+$/.test(a[3]) || Number(a[2]) < 5) return send(token, chat, 'فرمت: /editservice شناسه|عنوان|مدت‌دقیقه|قیمت'); Object.assign(item, { title: a[1], duration: Number(a[2]), price: Number(a[3]) }); await saveDb(db); return send(token, chat, '✅ خدمت ویرایش شد.'); }
-  if (text.startsWith('/delservice ') && owner) { const id = text.slice(12).trim(); const before = (db.services || []).length; db.services = (db.services || []).filter((x: Obj) => String(x.id) !== id); await saveDb(db); return send(token, chat, before === db.services.length ? 'خدمت پیدا نشد.' : '✅ خدمت حذف شد.'); }
-  if (text.startsWith('/addshift ') && owner) { const a = text.slice(10).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 4 || !/^\d{4}\/\d{2}\/\d{2}$/.test(a[1]) || !/^\d{2}:\d{2}$/.test(a[2]) || !/^\d{2}:\d{2}$/.test(a[3]) || toMins(a[2]) >= toMins(a[3])) return send(token, chat, 'فرمت: /addshift username|تاریخ-شمسی|شروع|پایان'); db.intervals = db.intervals || []; if (db.intervals.some((x: Obj) => Number(x.operator_id) === Number(target.id) && x.date === a[1] && a[2] < x.end_time && a[3] > x.start_time)) return send(token, chat, 'این شیفت با شیفت ثبت‌شده هم‌پوشانی دارد.'); const item = { id: `int_${Date.now()}`, operator_id: Number(target.id), date: a[1], start_time: a[2], end_time: a[3] }; db.intervals.push(item); await saveDb(db); return send(token, chat, `✅ شیفت ${target.name} ثبت شد. شناسه: ${item.id}`); }
-  if (text.startsWith('/delshift ') && owner) { const id = text.slice(10).trim(); const n = (db.intervals || []).length; db.intervals = (db.intervals || []).filter((x: Obj) => String(x.id) !== id); await saveDb(db); return send(token, chat, n === db.intervals.length ? 'شیفت پیدا نشد.' : '✅ شیفت حذف شد.'); }
-  if (text.startsWith('/offday ') && owner) { const a = text.slice(8).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 2 || !/^\d{4}\/\d{2}\/\d{2}$/.test(a[1])) return send(token, chat, 'فرمت: /offday username|تاریخ'); db.off_days = db.off_days || []; if (!db.off_days.some((x: Obj) => Number(x.operator_id) === Number(target.id) && x.date === a[1])) db.off_days.push({ id: `off_${Date.now()}`, operator_id: Number(target.id), date: a[1] }); await saveDb(db); return send(token, chat, `⛔ تعطیلی برای ${target.name} ثبت شد.`); }
-  if (text.startsWith('/deloffday ') && owner) { const a = text.slice(11).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 2) return send(token, chat, 'فرمت: /deloffday username|تاریخ'); const before = (db.off_days || []).length; db.off_days = (db.off_days || []).filter((x: Obj) => !(Number(x.operator_id) === Number(target.id) && x.date === a[1])); await saveDb(db); return send(token, chat, before === db.off_days.length ? 'تعطیلی پیدا نشد.' : '✅ تعطیلی حذف شد.'); }
+  if (text.startsWith('/addservice ') && (owner || canAdmin('services'))) { const a = text.slice(12).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 4 || !a[1] || !/^\d+$/.test(a[2]) || !/^\d+$/.test(a[3]) || Number(a[2]) < 5) return send(token, chat, 'فرمت: /addservice username|عنوان|مدت‌دقیقه|قیمت‌تومان'); db.services = db.services || []; const item = { id: `srv_${Date.now()}`, operator_id: Number(target.id), title: a[1], duration: Number(a[2]), price: Number(a[3]) }; db.services.push(item); await saveDb(db); return send(token, chat, `✅ خدمت برای ${target.name} ثبت شد. شناسه: ${item.id}`); }
+  if (text.startsWith('/editservice ') && (owner || canAdmin('services'))) { const a = text.slice(13).split('|').map(x => x.trim()); const item = (db.services || []).find((x: Obj) => String(x.id) === a[0]); if (!item || a.length !== 4 || !a[1] || !/^\d+$/.test(a[2]) || !/^\d+$/.test(a[3]) || Number(a[2]) < 5) return send(token, chat, 'فرمت: /editservice شناسه|عنوان|مدت‌دقیقه|قیمت'); Object.assign(item, { title: a[1], duration: Number(a[2]), price: Number(a[3]) }); await saveDb(db); return send(token, chat, '✅ خدمت ویرایش شد.'); }
+  if (text.startsWith('/delservice ') && (owner || canAdmin('services'))) { const id = text.slice(12).trim(); const before = (db.services || []).length; db.services = (db.services || []).filter((x: Obj) => String(x.id) !== id); await saveDb(db); return send(token, chat, before === db.services.length ? 'خدمت پیدا نشد.' : '✅ خدمت حذف شد.'); }
+  if (text.startsWith('/addshift ') && (owner || canAdmin('schedule'))) { const a = text.slice(10).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 4 || !/^\d{4}\/\d{2}\/\d{2}$/.test(a[1]) || !/^\d{2}:\d{2}$/.test(a[2]) || !/^\d{2}:\d{2}$/.test(a[3]) || toMins(a[2]) >= toMins(a[3])) return send(token, chat, 'فرمت: /addshift username|تاریخ-شمسی|شروع|پایان'); db.intervals = db.intervals || []; if (db.intervals.some((x: Obj) => Number(x.operator_id) === Number(target.id) && x.date === a[1] && a[2] < x.end_time && a[3] > x.start_time)) return send(token, chat, 'این شیفت با شیفت ثبت‌شده هم‌پوشانی دارد.'); const item = { id: `int_${Date.now()}`, operator_id: Number(target.id), date: a[1], start_time: a[2], end_time: a[3] }; db.intervals.push(item); await saveDb(db); return send(token, chat, `✅ شیفت ${target.name} ثبت شد. شناسه: ${item.id}`); }
+  if (text.startsWith('/delshift ') && (owner || canAdmin('schedule'))) { const id = text.slice(10).trim(); const n = (db.intervals || []).length; db.intervals = (db.intervals || []).filter((x: Obj) => String(x.id) !== id); await saveDb(db); return send(token, chat, n === db.intervals.length ? 'شیفت پیدا نشد.' : '✅ شیفت حذف شد.'); }
+  if (text.startsWith('/offday ') && (owner || canAdmin('schedule'))) { const a = text.slice(8).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 2 || !/^\d{4}\/\d{2}\/\d{2}$/.test(a[1])) return send(token, chat, 'فرمت: /offday username|تاریخ'); db.off_days = db.off_days || []; if (!db.off_days.some((x: Obj) => Number(x.operator_id) === Number(target.id) && x.date === a[1])) db.off_days.push({ id: `off_${Date.now()}`, operator_id: Number(target.id), date: a[1] }); await saveDb(db); return send(token, chat, `⛔ تعطیلی برای ${target.name} ثبت شد.`); }
+  if (text.startsWith('/deloffday ') && (owner || canAdmin('schedule'))) { const a = text.slice(11).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 2) return send(token, chat, 'فرمت: /deloffday username|تاریخ'); const before = (db.off_days || []).length; db.off_days = (db.off_days || []).filter((x: Obj) => !(Number(x.operator_id) === Number(target.id) && x.date === a[1])); await saveDb(db); return send(token, chat, before === db.off_days.length ? 'تعطیلی پیدا نشد.' : '✅ تعطیلی حذف شد.'); }
   if (text.startsWith('/adddiscount ') && owner) { const a = text.slice(13).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length !== 4 || !/^[A-Za-z0-9_-]{3,24}$/.test(a[1]) || !['percent', 'fixed'].includes(a[2]) || !/^\d+$/.test(a[3]) || (a[2] === 'percent' && Number(a[3]) > 100)) return send(token, chat, 'فرمت: /adddiscount username|کد|percent یا fixed|مقدار'); db.discounts = db.discounts || []; if (db.discounts.some((x: Obj) => String(x.code).toUpperCase() === a[1].toUpperCase())) return send(token, chat, 'این کد تخفیف قبلاً ثبت شده است.'); db.discounts.push({ code: a[1].toUpperCase(), operator_id: Number(target.id), type: a[2], value: Number(a[3]), usage_count: 0, active: true }); await saveDb(db); return send(token, chat, '✅ کد تخفیف ثبت شد.'); }
   if (text.startsWith('/deldiscount ') && owner) { const code = text.slice(13).trim().toUpperCase(); const before = (db.discounts || []).length; db.discounts = (db.discounts || []).filter((x: Obj) => String(x.code).toUpperCase() !== code); await saveDb(db); return send(token, chat, before === db.discounts.length ? 'کد تخفیف پیدا نشد.' : '✅ کد تخفیف حذف شد.'); }
-  if (text.startsWith('/addwork ') && owner) { const a = text.slice(9).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length < 2 || !a[1]) return send(token, chat, 'فرمت: /addwork username|عنوان سپس تصویر را ارسال کن.'); await setSession(chat, { step: 'portfolio_photo', title: a.slice(1).join('|').slice(0, 100), operator_id: Number(target.id) }); return send(token, chat, `حالا تصویر نمونه‌کار ${target.name} را ارسال کن.`); }
-  if (text.startsWith('/delwork ') && owner) { const id = text.slice(9).trim(); const before = (db.portfolios || []).length; db.portfolios = (db.portfolios || []).filter((x: Obj) => String(x.id) !== id); await saveDb(db); return send(token, chat, before === db.portfolios.length ? 'نمونه‌کار پیدا نشد.' : '✅ نمونه‌کار حذف شد.'); }
+  if (text.startsWith('/addwork ') && (owner || canAdmin('portfolio'))) { const a = text.slice(9).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length < 2 || !a[1]) return send(token, chat, 'فرمت: /addwork username|عنوان سپس تصویر را ارسال کن.'); await setSession(chat, { step: 'portfolio_photo', title: a.slice(1).join('|').slice(0, 100), operator_id: Number(target.id) }); return send(token, chat, `حالا تصویر نمونه‌کار ${target.name} را ارسال کن.`); }
+  if (text.startsWith('/delwork ') && (owner || canAdmin('portfolio'))) { const id = text.slice(9).trim(); const before = (db.portfolios || []).length; db.portfolios = (db.portfolios || []).filter((x: Obj) => String(x.id) !== id); await saveDb(db); return send(token, chat, before === db.portfolios.length ? 'نمونه‌کار پیدا نشد.' : '✅ نمونه‌کار حذف شد.'); }
   if (text.startsWith('/setprofile ') && owner) { const a = text.slice(12).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length < 3) return send(token, chat, 'فرمت: /setprofile username|تلفن|اینستاگرام'); target.phone = a[1]; target.instagram = a[2]; await saveDb(db); return send(token, chat, '✅ پروفایل ویرایش شد.'); }
   if (text.startsWith('/setadvance ') && owner) { const a = text.slice(12).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); const hours = Number(a[1]); if (!target || a.length !== 2 || !Number.isInteger(hours) || hours < 0 || hours > 168) return send(token, chat, 'فرمت: /setadvance username|ساعت (۰ تا ۱۶۸)'); target.min_advance_hours = hours; await saveDb(db); return send(token, chat, '✅ حداقل زمان رزرو به‌روزرسانی شد.'); }
-  if (text.startsWith('/cancelbooking ') && owner) {
+  if (text.startsWith('/cancelbooking ') && (owner || canAdmin('bookings'))) {
     const code = text.slice(15).trim().toUpperCase();
     const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code));
     if (!b) return send(token, chat, 'نوبت پیدا نشد.');
@@ -700,7 +802,7 @@ async function processWebhook(request: Request) {
     if (callback) { try { await bale(token, 'answerCallbackQuery', { callback_query_id: callback.id }); } catch {} const data = String(callback.data || 'menu'); if (data.startsWith('book:')) await bookingCallback(token, chat, sender, db, data); else await action(token, chat, sender, db, actor.role, actor.operator, data); return NextResponse.json({ ok: true }); }
     if (message?.photo?.length) {
       const session = await getSession(chat);
-      if (session.step !== 'portfolio_photo' || !['barber', 'owner'].includes(actor.role) || (actor.role === 'barber' && !actor.operator)) return NextResponse.json({ ok: true });
+      if (session.step !== 'portfolio_photo' || !['barber', 'owner', 'admin'].includes(actor.role) || (actor.role === 'barber' && !actor.operator) || (actor.role === 'admin' && !adminPermissions(db, sender).includes('portfolio'))) return NextResponse.json({ ok: true });
       const photo = message.photo[message.photo.length - 1];
       const fileInfo = await bale(token, 'getFile', { file_id: photo.file_id }); const filePath = String(fileInfo?.result?.file_path || '');
       if (!filePath) { await send(token, chat, 'دریافت تصویر از بله انجام نشد.'); return NextResponse.json({ ok: true }); }
@@ -709,7 +811,7 @@ async function processWebhook(request: Request) {
       const bytes = Buffer.from(await fileRes.arrayBuffer());
       if (bytes.length > 5 * 1024 * 1024) { await send(token, chat, 'حجم تصویر بیش از ۵ مگابایت است. تصویر کوچک‌تری ارسال کن.'); return NextResponse.json({ ok: true }); }
       const headerMime = fileRes.headers.get('content-type') || ''; const ext = filePath.split('.').pop()?.toLowerCase(); const mime = /^image\/(jpeg|png|webp)$/.test(headerMime) ? headerMime : ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg'; if (!/^image\/(jpeg|png|webp)$/.test(mime)) { await send(token, chat, 'فرمت تصویر پشتیبانی نمی‌شود. JPG، PNG یا WEBP بفرست.'); return NextResponse.json({ ok: true }); }
-      const targetOperatorId = actor.role === 'owner' ? Number(session.operator_id) : Number(actor.operator?.id); const targetOperator = (db.operators || []).find((x: Obj) => Number(x.id) === targetOperatorId && ['barber', 'operator'].includes(String(x.role || '').toLowerCase())); if (!targetOperatorId || !targetOperator) { await clearSession(chat); await send(token, chat, 'آرایشگر مقصد برای نمونه‌کار پیدا نشد.'); return NextResponse.json({ ok: true }); } db.portfolios = db.portfolios || []; const item = { id: `p_${Date.now()}`, operator_id: targetOperatorId, title: String(session.title || message.caption || 'نمونه‌کار').slice(0, 100), image: `data:${mime};base64,${bytes.toString('base64')}` }; db.portfolios.unshift(item); await saveDb(db); await clearSession(chat); await send(token, chat, '✅ نمونه‌کار ذخیره شد.', keyboard(actor.role)); return NextResponse.json({ ok: true });
+      const targetOperatorId = actor.role === 'owner' || actor.role === 'admin' ? Number(session.operator_id) : Number(actor.operator?.id); const targetOperator = (db.operators || []).find((x: Obj) => Number(x.id) === targetOperatorId && ['barber', 'operator'].includes(String(x.role || '').toLowerCase())); if (!targetOperatorId || !targetOperator) { await clearSession(chat); await send(token, chat, 'آرایشگر مقصد برای نمونه‌کار پیدا نشد.'); return NextResponse.json({ ok: true }); } db.portfolios = db.portfolios || []; const item = { id: `p_${Date.now()}`, operator_id: targetOperatorId, title: String(session.title || message.caption || 'نمونه‌کار').slice(0, 100), image: `data:${mime};base64,${bytes.toString('base64')}` }; db.portfolios.unshift(item); await saveDb(db); await clearSession(chat); await send(token, chat, '✅ نمونه‌کار ذخیره شد.', keyboard(actor.role)); return NextResponse.json({ ok: true });
     }
     let text = String(message?.text || '').trim();
     if (message?.contact) {
