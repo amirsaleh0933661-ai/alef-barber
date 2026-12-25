@@ -313,6 +313,10 @@ export default function BookingPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'payment_status_request_failed');
+      if (data.review_required) {
+        showToast(data.message || 'پرداخت شما دریافت شده اما نیاز به بررسی فوری سالن دارد. لطفاً با پشتیبانی تماس بگیرید.', 'error');
+        return false;
+      }
       if (data.found && data.paid && data.booking) {
         setReceipt(data.booking);
         setCustomInvoice(null);
