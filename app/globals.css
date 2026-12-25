@@ -80,3 +80,114 @@ input:focus, select:focus, textarea:focus {
   .booking-page .booking-shell { padding: 1rem !important; }
   .booking-page .alef-hero { padding-inline: .5rem; }
 }
+
+
+/* ── Alef Barber / Signature visual system ───────────────────────────── */
+:root {
+  --alef-ink: #080b12;
+  --alef-panel-strong: rgba(18, 25, 39, .94);
+  --alef-gold: #d7b16d;
+  --alef-gold-bright: #f0d7a3;
+  --alef-line: rgba(215, 177, 109, .19);
+}
+body {
+  background-image:
+    radial-gradient(ellipse at 50% -18%, rgba(196, 151, 77, .16), transparent 34rem),
+    radial-gradient(ellipse at 0% 48%, rgba(58, 91, 135, .12), transparent 32rem),
+    radial-gradient(ellipse at 100% 78%, rgba(112, 74, 128, .09), transparent 30rem),
+    linear-gradient(180deg, #080b12 0%, #0b111c 55%, #080b12 100%);
+}
+button, a, input, select, textarea { transition-duration: .22s; }
+button:not(:disabled) { cursor: pointer; }
+button:disabled { opacity: .58; }
+a { text-underline-offset: 3px; }
+
+/* Customer booking */
+.booking-page { padding-top: clamp(1.25rem, 4vw, 3.25rem) !important; }
+.booking-page .booking-shell {
+  max-width: 48rem;
+  border: 1px solid rgba(215,177,109,.22) !important;
+  border-radius: 2rem;
+  background: linear-gradient(150deg, rgba(20,25,36,.97), rgba(10,15,24,.98)) !important;
+  box-shadow: 0 34px 100px rgba(0,0,0,.42), 0 0 0 1px rgba(255,255,255,.025), inset 0 1px 0 rgba(255,255,255,.055) !important;
+}
+.booking-page.theme-light .booking-shell {
+  background: linear-gradient(150deg, #fff, #f7f8fb) !important;
+  border-color: rgba(164,129,69,.24) !important;
+  box-shadow: 0 30px 85px rgba(30,40,60,.13), inset 0 1px 0 #fff !important;
+}
+.booking-page .alef-hero {
+  padding: clamp(1rem, 3vw, 1.65rem) !important;
+  border: 1px solid rgba(215,177,109,.16);
+  border-radius: 1.6rem !important;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(215,177,109,.16), transparent 68%),
+    linear-gradient(135deg, rgba(255,255,255,.045), rgba(255,255,255,.008)) !important;
+}
+.booking-page.theme-light .alef-hero {
+  background: radial-gradient(ellipse at 50% 0%, rgba(215,177,109,.15), transparent 72%), linear-gradient(135deg,#fff,#f8f8fb) !important;
+  border-color: rgba(164,129,69,.18);
+}
+.booking-page .alef-hero h1 { letter-spacing: -.055em; }
+.booking-page .booking-shell > div:has(> label),
+.booking-page .booking-shell form,
+.booking-page .booking-shell section {
+  border-radius: 1.35rem;
+}
+.booking-page .booking-shell input:not([type=checkbox]):not([type=radio]),
+.booking-page .booking-shell select,
+.booking-page .booking-shell textarea {
+  min-height: 2.9rem;
+  border-radius: .95rem !important;
+}
+.booking-page .booking-shell button:not(:disabled) {
+  border-radius: .95rem;
+  transition: transform .18s ease, filter .18s ease, box-shadow .18s ease;
+}
+.booking-page .booking-shell button:not(:disabled):active { transform: translateY(1px) scale(.99); }
+.booking-page .booking-shell button[class*="from-amber"],
+.booking-page .booking-shell button[class*="bg-amber"] {
+  box-shadow: 0 8px 24px rgba(190,145,62,.16);
+}
+.booking-page.theme-light .booking-shell [class*="text-slate-300"],
+.booking-page.theme-light .booking-shell [class*="text-slate-400"] { color: #647084; }
+
+/* Staff / operator workspace */
+.alef-staff {
+  width: min(100% - 2rem, 88rem) !important;
+  max-width: 88rem !important;
+  margin-inline: auto !important;
+  padding-top: clamp(1.25rem, 3vw, 2.75rem) !important;
+  padding-bottom: 4rem !important;
+}
+.alef-staff > div:has(> div > h1),
+.alef-staff > div:has(> div > h2) {
+  border-radius: 1.5rem;
+}
+.alef-staff [class*="rounded-3xl"][class*="border"] {
+  border-color: rgba(148,163,184,.16);
+  box-shadow: 0 14px 40px rgba(0,0,0,.12), inset 0 1px 0 rgba(255,255,255,.025);
+}
+.alef-staff [class*="rounded-3xl"][class*="border"]:hover {
+  border-color: rgba(215,177,109,.24);
+}
+.alef-staff input:not([type=checkbox]):not([type=radio]),
+.alef-staff select,
+.alef-staff textarea {
+  min-height: 2.75rem;
+  border-radius: .9rem !important;
+}
+.alef-staff button:not(:disabled) {
+  transition: transform .18s ease, filter .18s ease, box-shadow .18s ease;
+}
+.alef-staff button:not(:disabled):active { transform: translateY(1px) scale(.99); }
+.alef-staff button:focus-visible,
+.booking-page button:focus-visible { outline: 2px solid var(--alef-gold-bright); outline-offset: 3px; }
+@media (max-width: 640px) {
+  .booking-page { padding-inline: .65rem !important; }
+  .booking-page .booking-shell { border-radius: 1.45rem !important; padding: 1rem !important; }
+  .alef-staff { width: min(100% - 1rem, 88rem) !important; padding-inline: .5rem !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .booking-page *, .alef-staff * { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
