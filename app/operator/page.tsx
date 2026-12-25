@@ -7,7 +7,7 @@ import {
   Scissors, BarChart3, TrendingUp, Check,
   Shield, Bell, BellRing, Volume2, X, Sun, Moon, KeyRound,
   Phone, MapPin, Settings, Sparkles, Ban, Image as ImageIcon,
-  Code2, Sliders, Home, UserPlus, MessageSquare, RotateCcw,
+  Code2, Sliders, Home, UserPlus, MessageSquare,
   CreditCard, CheckCircle2, XCircle, Zap, Info
 } from 'lucide-react';
 
@@ -657,30 +657,6 @@ export default function OperatorPanel() {
     } else {
       showToast('خطا در ایجاد کد تخفیف', 'error');
     }
-  };
-
-  const handleResetAllBookings = () => {
-    setConfirmDialog({
-      isOpen: true,
-      title: 'ریست کلیه نوبت‌ها',
-      message: 'آیا مایلید تمام نوبت‌های ثبت‌شده تا الان صفر شوند؟',
-      onConfirm: async () => {
-        const res = await fetch('/api/booking', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'reset_all_bookings'
-          })
-        });
-
-        const result = await res.json();
-
-        if (result.success) {
-          showToast('تمام نوبت‌ها صفر شدند.', 'success');
-          loadData();
-        }
-      }
-    });
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1809,15 +1785,8 @@ export default function OperatorPanel() {
           </div>
 
           {isDeveloper && (
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={handleResetAllBookings}
-                className="w-full py-2.5 bg-rose-600/15 border border-rose-500/30 hover:bg-rose-600/25 text-rose-400 font-bold text-xs rounded-2xl transition flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" />
-                پاک‌سازی و ریست کلیه نوبت‌ها
-              </button>
+            <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-3 text-[11px] leading-6 text-amber-300">
+              سوابق نوبت‌ها و پرداخت‌ها برای پیگیری و حسابرسی حفظ می‌شوند؛ لغو نوبت به‌صورت جداگانه انجام می‌شود و پاک‌سازی گروهی در دسترس نیست.
             </div>
           )}
         </div>
