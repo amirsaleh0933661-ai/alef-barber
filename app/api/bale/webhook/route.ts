@@ -20,7 +20,7 @@ const localWebhookLocks = new Set<string>();
 const localWebhookDone = new Set<string>();
 let localReservationBusy = false;
 type Obj = Record<string, any>;
-type Role = 'owner' | 'barber' | 'customer';
+type Role = 'owner' | 'admin' | 'barber' | 'customer';
 
 function redis(): Redis | null {
   if (!redisClient && redisUrl) redisClient = new Redis(redisUrl, { maxRetriesPerRequest: 2, connectTimeout: 5000, lazyConnect: true });
@@ -180,11 +180,17 @@ function shamsiDays() {
   return out;
 }
 function barberList(db: Obj) { return (db.operators || []).filter((x: Obj) => ['barber', 'operator'].includes(String(x.role || '').toLowerCase()) && String(x.username || '').toLowerCase() !== 'admin' && Number(x.id) !== 99); }
+function adminPermissions(db: Obj, senderId: string): string[] {
+  const item = (db.bale_admins || []).find((x: Obj) => String(x.chat_id || '') === senderId && x.active !== false);
+  return Array.isArray(item?.permissions) ? item.permissions.map((x: any) => String(x)) : [];
+}
 function actorFor(db: Obj, senderId: string): { role: Role; operator?: Obj } {
   if (String(process.env.BALE_OWNER_CHAT_ID || '').trim() === senderId && senderId) return { role: 'owner' };
+  const admin = (db.bale_admins || []).find((x: Obj) => String(x.chat_id || '') === senderId && x.active !== false);
+  if (admin) return { role: 'admin', operator: admin };
   const op = (db.operators || []).find((x: Obj) => String(x.bale_chat_id || '').trim() === senderId);
   if (!op) return { role: 'customer' };
-  if (['developer', 'owner'].includes(String(op.role).toLowerCase()) || String(op.username || '').toLowerCase() === 'admin' || Number(op.id) === 99) return { role: 'owner', operator: op };
+  if (['developer', 'owner'].includes(String(op.role).toLowerCase())) return { role: 'owner', operator: op };
   if (['barber', 'operator'].includes(String(op.role).toLowerCase())) return { role: 'barber', operator: op };
   return { role: 'customer' };
 }
@@ -197,6 +203,13 @@ function keyboard(role: Role) {
     [{ text: '🕒 شیفت و تعطیلات', callback_data: 'owner:shifts' }, { text: '🎟 کدهای تخفیف', callback_data: 'owner:discounts' }],
     [{ text: '🖼 گالری نمونه‌کار', callback_data: 'owner:portfolio' }, { text: '🏢 تنظیمات سالن', callback_data: 'owner:info' }],
     [{ text: '🧩 پنل مدیریت پیشرفته', callback_data: 'mg:home' }, { text: '⚙️ سلامت سیستم', callback_data: 'owner:system' }],
+    [{ text: '❔ راهنما', callback_data: 'help' }]
+  ] };
+  if (role === 'admin') return { inline_keyboard: [
+    [{ text: '📅 برنامه امروز سالن', callback_data: 'admin:today' }, { text: '🗓 نوبت‌های اخیر', callback_data: 'admin:bookings' }],
+    [{ text: '⏳ در انتظار پرداخت', callback_data: 'admin:pending' }, { text: '👥 فهرست تیم', callback_data: 'admin:staff' }],
+    [{ text: '✂️ خدمات و تعرفه‌ها', callback_data: 'admin:services' }, { text: '🕒 شیفت و تعطیلات', callback_data: 'admin:shifts' }],
+    [{ text: '🖼 نمونه‌کارها', callback_data: 'admin:portfolio' }, { text: '🔗 شناسه حساب', callback_data: 'mg:myid' }],
     [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   if (role === 'barber') return { inline_keyboard: [
@@ -218,6 +231,7 @@ function keyboard(role: Role) {
 function menuText(role: Role, op?: Obj) {
   const line = '━━━━━━━━━━━━━━━━━━';
   if (role === 'owner') return `👑  سالن پیرایش الف\n${line}\nمرکز فرماندهی مدیریت سالن\n\n⚡ دسترسی سریع به عملیات روزانه، درآمد، نوبت‌ها و تیم\n\n🛡️ نشست مدیریتی شما فعال است.\nاز داشبورد زیر یک بخش را انتخاب کن.`;
+  if (role === 'admin') return `🛡️  پنل اجرایی الف\n${line}\nدسترسی مدیریتی محدود و ثبت‌شده\n\n📅 پیگیری برنامه و نوبت‌ها\n✂️ مشاهده خدمات و تیم\n🕒 مشاهده شیفت‌ها و نمونه‌کارها\n\nدسترسی مالی و تنظیمات اصلی فقط در اختیار مدیر کل است.`;
   if (role === 'barber') return `💈  سالن پیرایش الف\n${line}\nپنل اختصاصی ${op?.name || 'همکار'}\n\n📅 برنامه و نوبت‌ها\n📊 عملکرد و درآمد\n🖼 نمونه‌کار و پروفایل\n\nاطلاعات این بخش فقط مربوط به حساب خودت است.`;
   return `✦  A L E F   B A R B E R  ✦\n${line}\nبه تجربه رزرو آنلاین الف خوش آمدی 🌟\n\n✂️ انتخاب خدمت و آرایشگر\n📅 مشاهده ساعت‌های آزاد و رزرو\n🔔 دریافت رسید و یادآوری در بله\n\nبرای شروع، یکی از گزینه‌های زیر را انتخاب کن.`;
 }
