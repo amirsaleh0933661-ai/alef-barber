@@ -150,6 +150,7 @@ export default function BookingPage() {
   });
 
   const [operatorId, setOperatorId] = useState<number>(1);
+  const [bookingMode, setBookingMode] = useState<'specific' | 'first_available'>('specific');
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [selectedStartTime, setSelectedStartTime] = useState<string | null>(null);
 
@@ -350,14 +351,22 @@ export default function BookingPage() {
   }, [customInvoice]);
 
   useEffect(() => {
-    const opServices = (db.services || []).filter((s: any) => s.operator_id === operatorId);
-    if (opServices.length > 0) {
-      setSelectedServices([opServices[0].id]);
+    const opServices = (db.services || []).filter((s: any) => Number(s.operator_id) === Number(operatorId));
+    if (bookingMode === 'first_available' && selectedServices.length > 0) {
+      const previousTitles = (db.services || [])
+        .filter((s: any) => selectedServices.includes(s.id))
+        .map((s: any) => String(s.title || '').trim().toLocaleLowerCase());
+      const mappedServices = previousTitles.map((title: string) => opServices.find((s: any) => String(s.title || '').trim().toLocaleLowerCase() === title));
+      if (mappedServices.length && mappedServices.every(Boolean)) {
+        setSelectedServices(mappedServices.map((s: any) => s.id));
+      } else {
+        setSelectedServices(opServices.length ? [opServices[0].id] : []);
+      }
     } else {
-      setSelectedServices([]);
+      setSelectedServices(opServices.length ? [opServices[0].id] : []);
+      setSelectedStartTime(null);
     }
-    setSelectedStartTime(null);
-  }, [operatorId, db.services]);
+  }, [operatorId, db.services, bookingMode]);
 
   const toggleClientTheme = () => {
     const next = clientTheme === 'dark' ? 'light' : 'dark';
@@ -406,7 +415,64 @@ export default function BookingPage() {
   const salonAddress = salon.address || '';
   const salonMapUrl = salon.map_url || salon.google_maps_url || '';
 
-  const currentOpServices = (db.services || []).filter((s: any) => s.operator_id === operatorId);
+  const currentOpServices = (db.services || []).filter((s: any) => Number(s.operator_id) === Number(operatorId));
+  const selectedServiceTitles = currentOpServices
+    .filter((s: any) => selectedServices.includes(s.id))
+    .map((s: any) => String(s.title || '').trim())
+    .filter(Boolean);
+
+  // پیشنهاد صندلی خالی بین تمام آرایشگرها؛ محاسبه بر اساس شیفت، تعطیلی،
+  // مدت واقعی خدمات، حداقل زمان رزرو و نوبت‌های فعال هر آرایشگر انجام می‌شود.
+  const firstAvailableOptions = (() => {
+    if (!selectedServiceTitles.length || !selectedDate) return [];
+    const options: any[] = [];
+    const today = shamsiDays[0]?.date;
+    for (const barber of availableBarbers) {
+      const barberServices = (db.services || []).filter((s: any) => Number(s.operator_id) === Number(barber.id));
+      const matchedServices = selectedServiceTitles.map((title: string) =>
+        barberServices.find((s: any) => String(s.title || '').trim().toLocaleLowerCase() === title.toLocaleLowerCase())
+      );
+      if (!matchedServices.length || matchedServices.some((s: any) => !s)) continue;
+      const duration = matchedServices.reduce((sum: number, s: any) => sum + Number(s.duration || 30), 0);
+      const price = matchedServices.reduce((sum: number, s: any) => sum + Number(s.price || 0), 0);
+      const isOff = (db.off_days || []).some((d: any) => Number(d.operator_id) === Number(barber.id) && d.date === selectedDate);
+      if (isOff) continue;
+      const intervals = (db.intervals || []).filter((it: any) => Number(it.operator_id) === Number(barber.id) && it.date === selectedDate);
+      const bookings = (db.bookings || []).filter((b: any) => {
+        if (Number(b.operator_id) !== Number(barber.id) || b.date !== selectedDate || b.is_test) return false;
+        if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return false;
+        const created = new Date(b.created_at || 0).getTime();
+        const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000;
+        return !expiredPending;
+      });
+      const minAdvance = Number(barber.min_advance_hours || 0) * 60;
+      for (const interval of intervals) {
+        const shiftStart = timeToMins(interval.start_time);
+        const shiftEnd = timeToMins(interval.end_time);
+        for (let start = shiftStart; start + duration <= shiftEnd; start += 30) {
+          if (selectedDate === today && currentTotalMins > 0 && start <= currentTotalMins + minAdvance) continue;
+          const end = start + duration;
+          const conflict = bookings.some((b: any) => {
+            const bStart = timeToMins(b.start_time);
+            const bEnd = timeToMins(b.end_time);
+            return start < bEnd && bStart < end;
+          });
+          if (conflict) continue;
+          options.push({
+            operator: barber,
+            services: matchedServices,
+            duration,
+            price,
+            time: minsToTime(start),
+            endTime: minsToTime(end)
+          });
+        }
+      }
+    }
+    return options.sort((a: any, b: any) =>
+      a.time.localeCompare(b.time) || a.price - b.price || String(a.operator.name).localeCompare(String(b.operator.name), 'fa')
+    );
+  })();
   const activeServiceObjects = currentOpServices.filter((s: any) => selectedServices.includes(s.id));
   const totalDuration = activeServiceObjects.reduce((sum: number, s: any) => sum + Number(s.duration || 30), 0);
   const subtotalPrice = activeServiceObjects.reduce((sum: number, s: any) => sum + Number(s.price || 0), 0);
@@ -1169,11 +1235,54 @@ export default function BookingPage() {
         {/* انتخاب آرایشگر */}
         <div id="team" className="space-y-2.5 alef-section-block">
           <label className={`text-xs font-bold ${c.text} flex items-center gap-1.5`}><User className="w-4 h-4 text-blue-500" /> انتخاب آرایشگر:</label>
+          <button
+            type="button"
+            onClick={() => { setBookingMode('first_available'); setSelectedStartTime(null); setAppliedDiscount(null); setDiscountMsg(null); }}
+            className={`w-full rounded-2xl border p-4 text-right transition flex items-center justify-between gap-3 ${bookingMode === 'first_available' ? 'bg-slate-700/70 border-slate-300 text-white ring-2 ring-slate-300/30' : `${c.innerCard} ${c.text}`}`}
+          >
+            <span className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-slate-300/15 flex items-center justify-center"><Zap className="w-5 h-5 text-slate-300" /></span>
+              <span><b className="block text-sm">اولین صندلی خالی</b><small className={`block mt-1 text-[10px] ${c.muted}`}>اگر آرایشگر خاصی مدنظرت نیست، نزدیک‌ترین نوبت آزاد را پیدا می‌کنیم.</small></span>
+            </span>
+            {bookingMode === 'first_available' && <CheckCircle2 className="w-5 h-5 text-emerald-400" />}
+          </button>
+          {bookingMode === 'first_available' && (
+            <div className={`rounded-2xl border p-3 space-y-2 ${c.innerCard}`}>
+              <div className="flex items-center justify-between gap-2">
+                <b className={`text-xs ${c.text}`}>نزدیک‌ترین زمان‌های آزاد در {selectedDate || 'روز انتخابی'}</b>
+                <span className={`text-[10px] ${c.muted}`}>{firstAvailableOptions.length} گزینه</span>
+              </div>
+              {selectedServiceTitles.length === 0 ? (
+                <p className={`text-[11px] ${c.muted}`}>ابتدا حداقل یک خدمت انتخاب کن تا زمان‌های مناسب همه آرایشگرها بررسی شود.</p>
+              ) : firstAvailableOptions.length === 0 ? (
+                <p className="text-[11px] text-amber-400">برای این خدمات در این روز زمان آزادی پیدا نشد؛ روز دیگری را انتخاب کن یا خدمات را تغییر بده.</p>
+              ) : (
+                <div className="space-y-2">
+                  {firstAvailableOptions.slice(0, 5).map((option: any, index: number) => (
+                    <button
+                      key={`${option.operator.id}-${option.time}`}
+                      type="button"
+                      onClick={() => {
+                        setBookingMode('first_available');
+                        setOperatorId(option.operator.id);
+                        setSelectedServices(option.services.map((service: any) => service.id));
+                        setSelectedStartTime(option.time);
+                      }}
+                      className={`w-full rounded-xl border p-3 text-right flex items-center justify-between gap-3 transition ${Number(operatorId) === Number(option.operator.id) && selectedStartTime === option.time ? 'border-emerald-400 bg-emerald-500/10' : 'border-white/10 bg-black/5 hover:border-slate-400/60'}`}
+                    >
+                      <span className="min-w-0"><b className={`block text-xs ${c.text}`}>{index === 0 ? 'نزدیک‌ترین نوبت' : 'زمان آزاد'} · {option.operator.name}</b><small className={`block mt-1 text-[10px] ${c.muted}`}>{option.time} تا {option.endTime} · {formatDuration(option.duration)}</small></span>
+                      <span className="shrink-0 text-left"><b className={`block text-xs ${c.text}`}>{Number(option.price).toLocaleString('fa-IR')}</b><small className={`text-[9px] ${c.muted}`}>تومان</small></span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {availableBarbers.map((op: any) => {
               const isSelected = operatorId === op.id;
               return (
-                <button key={op.id} type="button" onClick={() => setOperatorId(op.id)} className={`p-4 rounded-2xl border text-right transition flex justify-between items-center ${isSelected ? c.buttonSelected : `${c.innerCard} ${c.text}`}`}>
+                <button key={op.id} type="button" onClick={() => { setBookingMode('specific'); setSelectedStartTime(null); setOperatorId(op.id); }} className={`p-4 rounded-2xl border text-right transition flex justify-between items-center ${isSelected && bookingMode === 'specific' ? c.buttonSelected : `${c.innerCard} ${c.text}`}`}>
                   <div><span className="text-sm font-black block">{op.name}</span></div>
                   <div className={`w-3.5 h-3.5 rounded-full ${isSelected ? 'bg-white shadow' : 'bg-slate-400'}`}></div>
                 </button>
