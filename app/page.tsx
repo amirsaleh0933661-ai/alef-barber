@@ -1202,6 +1202,9 @@ export default function BookingPage() {
             <button type="button" className="alef-welcome-primary" onClick={() => { setShowWelcome(false); setTimeout(() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>
               شروع نوبت‌دهی <ArrowUpLeft size={17}/>
             </button>
+            {!isStandalone && <button type="button" onClick={() => { void installApp(); }} className="mx-auto mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-400/25 bg-slate-500/10 px-3 py-2 text-[10px] font-bold text-current/80 transition hover:bg-slate-500/15">
+              <Download className="h-3.5 w-3.5"/> نصب اپلیکیشن
+            </button>}
             <button type="button" className="alef-welcome-secondary" onClick={() => setShowWelcome(false)}>فعلاً فقط مشاهده می‌کنم</button>
           </div>
         </div>
