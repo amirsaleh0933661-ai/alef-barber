@@ -1179,7 +1179,7 @@ export default function OperatorPanel() {
 
   return (
     <div
-      className={`min-h-screen ${c.bg} ${c.text} py-8 px-4 max-w-xl mx-auto space-y-5 transition-colors duration-300 relative font-sans`}
+      className={`alef-staff min-h-screen ${c.bg} ${c.text} py-8 px-4 max-w-7xl mx-auto space-y-5 transition-colors duration-300 relative font-sans`}
       dir="rtl"
     >
       {toast && (
