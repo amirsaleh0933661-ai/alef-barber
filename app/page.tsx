@@ -569,15 +569,18 @@ export default function BookingPage() {
       if (found.operator_id && Number(found.operator_id) !== Number(operatorId)) {
         setAppliedDiscount(null);
         setDiscountMsg({ type: 'err', text: 'این کد تخفیف مخصوص این آرایشگر نیست.' });
+        showToast('این کد تخفیف مخصوص این آرایشگر نیست.', 'error');
         return;
       }
       const dType = found.type || 'percent';
       const dVal = Number(found.value ?? found.percent);
       setAppliedDiscount({ code: found.code, type: dType, value: dVal });
       setDiscountMsg({ type: 'ok', text: 'کد تخفیف اعمال شد.' });
+      showToast('کد تخفیف با موفقیت اعمال شد.', 'success');
     } else {
       setAppliedDiscount(null);
       setDiscountMsg({ type: 'err', text: 'کد تخفیف معتبر نیست.' });
+      showToast('کد تخفیف معتبر نیست.', 'error');
     }
   };
 
@@ -855,7 +858,17 @@ export default function BookingPage() {
   const currentOpPortfolios = (db.portfolios || []).filter((p: any) => p.operator_id === operatorId);
 
   return (
-    <main data-accent={clientAccent} className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
+    <main onInvalidCapture={(event) => {
+      event.preventDefault();
+      const field = event.target as HTMLInputElement;
+      const message = field.validity.valueMissing
+        ? (field.type === 'tel' ? 'لطفاً شماره تماس را وارد کنید.' : 'لطفاً این قسمت را تکمیل کنید.')
+        : field.validity.typeMismatch
+          ? 'لطفاً مقدار واردشده را بررسی کنید.'
+          : 'اطلاعات واردشده معتبر نیست؛ لطفاً اصلاحش کنید.';
+      field.blur();
+      showToast(message, 'error');
+    }} data-accent={clientAccent} className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
 
       <style jsx global>{`
         .booking-page { isolation:isolate; }
@@ -935,14 +948,41 @@ export default function BookingPage() {
       )}
 
       
-      {toast && (
-        <div className={`fixed top-4 left-4 right-4 max-w-md mx-auto z-50 p-3.5 rounded-2xl shadow-xl flex items-center justify-between text-xs font-bold border ${
-          toast.type === 'error' ? 'bg-rose-600 text-white border-rose-400' : 'bg-slate-900 text-white border-slate-700'
-        }`}>
-          <span>{toast.msg}</span>
-          <button onClick={() => setToast(null)} className="p-1 hover:bg-white/20 rounded-lg"><X className="w-4 h-4" /></button>
+      {toast && typeof document !== 'undefined' && createPortal((
+        <div
+          className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/75 backdrop-blur-md px-5 py-8 animate-fadeIn"
+          role="presentation"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setToast(null); }}
+        >
+          <section
+            role={toast.type === 'error' ? 'alertdialog' : 'dialog'}
+            aria-modal="true"
+            aria-live="assertive"
+            aria-labelledby="alef-message-title"
+            className={`relative w-full max-w-sm overflow-hidden rounded-[1.7rem] border p-5 text-center shadow-[0_28px_100px_rgba(0,0,0,.7)] ring-1 ring-white/10 animate-fadeIn ${
+              toast.type === 'error'
+                ? 'border-rose-400/35 bg-gradient-to-b from-[#321a28] via-[#171522] to-[#0b1020] text-white'
+                : 'border-emerald-400/30 bg-gradient-to-b from-[#12352f] via-[#101d28] to-[#0b1020] text-white'
+            }`}
+          >
+            <div className={`mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl border ${
+              toast.type === 'error' ? 'border-rose-300/25 bg-rose-400/10 text-rose-300' : 'border-emerald-300/25 bg-emerald-400/10 text-emerald-300'
+            }`}>
+              {toast.type === 'error' ? <AlertTriangle className="h-7 w-7"/> : <CheckCircle2 className="h-7 w-7"/>}
+            </div>
+            <h3 id="alef-message-title" className="mb-2 text-base font-black">{toast.type === 'error' ? 'نیاز به توجه' : 'عملیات انجام شد'}</h3>
+            <p className="text-sm leading-7 text-slate-200 break-words">{toast.msg}</p>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => setToast(null)}
+              className={`mt-5 w-full rounded-xl py-3 text-sm font-black transition active:scale-[.98] ${
+                toast.type === 'error' ? 'bg-rose-500 text-white hover:bg-rose-400' : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
+              }`}
+            >متوجه شدم</button>
+          </section>
         </div>
-      )}
+      ), document.body)}
 
       {/* صفحه پرداخت تیکارت */}
       {customInvoice && typeof document !== 'undefined' && createPortal((
@@ -1478,11 +1518,7 @@ export default function BookingPage() {
                 اعمال
               </button>
             </form>
-            {discountMsg && (
-              <p className={`text-[11px] font-bold mt-1 ${discountMsg.type === 'ok' ? 'text-emerald-500' : 'text-rose-500'}`}>
-                {discountMsg.text}
-              </p>
-            )}
+
           </div>
         )}
 
