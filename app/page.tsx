@@ -427,6 +427,7 @@ export default function BookingPage() {
     if (!selectedServiceTitles.length || !selectedDate) return [];
     const options: any[] = [];
     const today = shamsiDays[0]?.date;
+    const datesToCheck = shamsiDays.map((day: any) => day.date);
     for (const barber of availableBarbers) {
       const barberServices = (db.services || []).filter((s: any) => Number(s.operator_id) === Number(barber.id));
       const matchedServices = selectedServiceTitles.map((title: string) =>
@@ -435,11 +436,12 @@ export default function BookingPage() {
       if (!matchedServices.length || matchedServices.some((s: any) => !s)) continue;
       const duration = matchedServices.reduce((sum: number, s: any) => sum + Number(s.duration || 30), 0);
       const price = matchedServices.reduce((sum: number, s: any) => sum + Number(s.price || 0), 0);
-      const isOff = (db.off_days || []).some((d: any) => Number(d.operator_id) === Number(barber.id) && d.date === selectedDate);
+      for (const candidateDate of datesToCheck) {
+      const isOff = (db.off_days || []).some((d: any) => Number(d.operator_id) === Number(barber.id) && d.date === candidateDate);
       if (isOff) continue;
-      const intervals = (db.intervals || []).filter((it: any) => Number(it.operator_id) === Number(barber.id) && it.date === selectedDate);
+      const intervals = (db.intervals || []).filter((it: any) => Number(it.operator_id) === Number(barber.id) && it.date === candidateDate);
       const bookings = (db.bookings || []).filter((b: any) => {
-        if (Number(b.operator_id) !== Number(barber.id) || b.date !== selectedDate || b.is_test) return false;
+        if (Number(b.operator_id) !== Number(barber.id) || b.date !== candidateDate || b.is_test) return false;
         if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return false;
         const created = new Date(b.created_at || 0).getTime();
         const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000;
@@ -450,7 +452,7 @@ export default function BookingPage() {
         const shiftStart = timeToMins(interval.start_time);
         const shiftEnd = timeToMins(interval.end_time);
         for (let start = shiftStart; start + duration <= shiftEnd; start += 30) {
-          if (selectedDate === today && currentTotalMins > 0 && start <= currentTotalMins + minAdvance) continue;
+          if (candidateDate === today && currentTotalMins > 0 && start <= currentTotalMins + minAdvance) continue;
           const end = start + duration;
           const conflict = bookings.some((b: any) => {
             const bStart = timeToMins(b.start_time);
@@ -460,6 +462,7 @@ export default function BookingPage() {
           if (conflict) continue;
           options.push({
             operator: barber,
+            date: candidateDate,
             services: matchedServices,
             duration,
             price,
@@ -468,9 +471,10 @@ export default function BookingPage() {
           });
         }
       }
+      }
     }
     return options.sort((a: any, b: any) =>
-      a.time.localeCompare(b.time) || a.price - b.price || String(a.operator.name).localeCompare(String(b.operator.name), 'fa')
+      a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.price - b.price || String(a.operator.name).localeCompare(String(b.operator.name), 'fa')
     );
   })();
   const activeServiceObjects = currentOpServices.filter((s: any) => selectedServices.includes(s.id));
@@ -1249,7 +1253,7 @@ export default function BookingPage() {
           {bookingMode === 'first_available' && (
             <div className={`rounded-2xl border p-3 space-y-2 ${c.innerCard}`}>
               <div className="flex items-center justify-between gap-2">
-                <b className={`text-xs ${c.text}`}>نزدیک‌ترین زمان‌های آزاد در {selectedDate || 'روز انتخابی'}</b>
+                <b className={`text-xs ${c.text}`}>نزدیک‌ترین زمان‌های آزاد در ۷ روز آینده</b>
                 <span className={`text-[10px] ${c.muted}`}>{firstAvailableOptions.length} گزینه</span>
               </div>
               {selectedServiceTitles.length === 0 ? (
@@ -1264,13 +1268,14 @@ export default function BookingPage() {
                       type="button"
                       onClick={() => {
                         setBookingMode('first_available');
+                        setSelectedDate(option.date);
                         setOperatorId(option.operator.id);
                         setSelectedServices(option.services.map((service: any) => service.id));
                         setSelectedStartTime(option.time);
                       }}
                       className={`w-full rounded-xl border p-3 text-right flex items-center justify-between gap-3 transition ${Number(operatorId) === Number(option.operator.id) && selectedStartTime === option.time ? 'border-emerald-400 bg-emerald-500/10' : 'border-white/10 bg-black/5 hover:border-slate-400/60'}`}
                     >
-                      <span className="min-w-0"><b className={`block text-xs ${c.text}`}>{index === 0 ? 'نزدیک‌ترین نوبت' : 'زمان آزاد'} · {option.operator.name}</b><small className={`block mt-1 text-[10px] ${c.muted}`}>{option.time} تا {option.endTime} · {formatDuration(option.duration)}</small></span>
+                      <span className="min-w-0"><b className={`block text-xs ${c.text}`}>{index === 0 ? 'نزدیک‌ترین نوبت' : 'زمان آزاد'} · {option.operator.name}</b><small className={`block mt-1 text-[10px] ${c.muted}`}>{option.date} · {option.time} تا {option.endTime} · {formatDuration(option.duration)}</small></span>
                       <span className="shrink-0 text-left"><b className={`block text-xs ${c.text}`}>{Number(option.price).toLocaleString('fa-IR')}</b><small className={`text-[9px] ${c.muted}`}>تومان</small></span>
                     </button>
                   ))}
