@@ -189,33 +189,37 @@ function actorFor(db: Obj, senderId: string): { role: Role; operator?: Obj } {
   return { role: 'customer' };
 }
 function keyboard(role: Role) {
-  const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
   if (role === 'owner') return { inline_keyboard: [
-    [{ text: '📊 آمار کل سالن', callback_data: 'owner:stats' }, { text: '💰 گزارش درآمد تفکیکی', callback_data: 'owner:revenue' }],
-    [{ text: '📅 همه نوبت‌ها', callback_data: 'owner:bookings' }],
-    [{ text: '👥 مدیریت آرایشگران', callback_data: 'owner:staff' }, { text: '✂️ خدمات سالن', callback_data: 'owner:services' }],
-    [{ text: '🕒 شیفت‌ها و تعطیلات', callback_data: 'owner:shifts' }, { text: '🎟 تخفیف‌ها', callback_data: 'owner:discounts' }],
-    [{ text: '🖼 نمونه‌کارها', callback_data: 'owner:portfolio' }, { text: '💳 وضعیت پرداخت‌ها', callback_data: 'owner:payments' }],
-    [{ text: '🏢 اطلاعات سالن', callback_data: 'owner:info' }, { text: '⚙️ وضعیت سیستم', callback_data: 'owner:system' }],
-    [{ text: '🧩 مدیریت مستقل در بله', callback_data: 'mg:home' }, { text: '❔ راهنما', callback_data: 'help' }]
+    [{ text: '📊 داشبورد سالن', callback_data: 'owner:stats' }, { text: '💰 درآمد و تسویه', callback_data: 'owner:revenue' }],
+    [{ text: '📅 نوبت‌های امروز', callback_data: 'owner:today' }, { text: '⏳ در انتظار پرداخت', callback_data: 'owner:pending' }],
+    [{ text: '🗓 همه نوبت‌ها', callback_data: 'owner:bookings' }, { text: '💳 گزارش پرداخت‌ها', callback_data: 'owner:payments' }],
+    [{ text: '👥 مدیریت تیم', callback_data: 'owner:staff' }, { text: '✂️ خدمات و تعرفه‌ها', callback_data: 'owner:services' }],
+    [{ text: '🕒 شیفت و تعطیلات', callback_data: 'owner:shifts' }, { text: '🎟 کدهای تخفیف', callback_data: 'owner:discounts' }],
+    [{ text: '🖼 گالری نمونه‌کار', callback_data: 'owner:portfolio' }, { text: '🏢 تنظیمات سالن', callback_data: 'owner:info' }],
+    [{ text: '🧩 پنل مدیریت پیشرفته', callback_data: 'mg:home' }, { text: '⚙️ سلامت سیستم', callback_data: 'owner:system' }],
+    [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   if (role === 'barber') return { inline_keyboard: [
-    [{ text: '📅 نوبت‌های من', callback_data: 'barber:bookings' }, { text: '📊 عملکرد من', callback_data: 'barber:stats' }],
-    [{ text: '✂️ خدمات من', callback_data: 'barber:services' }, { text: '🕒 شیفت‌ها', callback_data: 'barber:shifts' }],
-    [{ text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }, { text: '🎟 تخفیف‌ها', callback_data: 'barber:discounts' }],
-    [{ text: '👤 پروفایل من', callback_data: 'barber:profile' }, { text: '🧩 مدیریت مستقل در بله', callback_data: 'mg:home' }],
-    [{ text: '🔗 شناسه اتصال حساب', callback_data: 'mg:myid' }],
+    [{ text: '📅 برنامه امروز من', callback_data: 'barber:today' }, { text: '🗓 نوبت‌های من', callback_data: 'barber:bookings' }],
+    [{ text: '📊 درآمد و عملکرد', callback_data: 'barber:stats' }, { text: '✂️ خدمات من', callback_data: 'barber:services' }],
+    [{ text: '🕒 شیفت و تعطیلات', callback_data: 'barber:shifts' }, { text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }],
+    [{ text: '🎟 تخفیف‌های من', callback_data: 'barber:discounts' }, { text: '👤 پروفایل من', callback_data: 'barber:profile' }],
+    [{ text: '🧩 مدیریت در بله', callback_data: 'mg:home' }, { text: '🔗 اتصال حساب', callback_data: 'mg:myid' }],
     [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   return { inline_keyboard: [
-    [{ text: '📅 رزرو نوبت', callback_data: 'book:start' }, { text: '📋 نوبت‌های من', callback_data: 'customer:bookings' }],
-    [{ text: '✂️ خدمات و قیمت‌ها', callback_data: 'public:services' }, { text: '💈 آرایشگران', callback_data: 'public:barbers' }],
-    [{ text: '🔎 پیگیری نوبت', callback_data: 'customer:track' }, { text: '☎️ ارتباط با سالن', callback_data: 'public:contact' }],
-    [{ text: '📆 شروع رزرو در همین ربات', callback_data: 'book:start' }, { text: '❔ راهنما', callback_data: 'help' }]
+    [{ text: '✂️ رزرو نوبت جدید', callback_data: 'book:start' }, { text: '📋 نوبت‌های من', callback_data: 'customer:bookings' }],
+    [{ text: '💈 انتخاب آرایشگر', callback_data: 'public:barbers' }, { text: '💎 خدمات و قیمت‌ها', callback_data: 'public:services' }],
+    [{ text: '🔎 پیگیری رزرو', callback_data: 'customer:track' }, { text: '☎️ تماس با سالن', callback_data: 'public:contact' }],
+    [{ text: '🔔 اتصال شماره و دریافت رسید', callback_data: 'customer:link' }],
+    [{ text: '❔ راهنمای رزرو', callback_data: 'help' }]
   ] };
 }
 function menuText(role: Role, op?: Obj) {
-  return `✦ A L E F   B A R B E R ✦\nسالن پیرایش الف\n━━━━━━━━━━━━━━━━━━\n${role === 'owner' ? '👑 پنل مدیر کل' : role === 'barber' ? `💈 پنل اختصاصی ${op?.name || 'آرایشگر'}` : 'به سامانه رزرو و خدمات سالن خوش آمدید'}\n\n${role === 'customer' ? 'برای رزرو نوبت یا مشاهده خدمات یکی از گزینه‌ها را انتخاب کنید.' : 'دسترسی‌های مجاز حساب شما در منوی زیر فعال است.'}`;
+  const line = '━━━━━━━━━━━━━━━━━━';
+  if (role === 'owner') return `👑  سالن پیرایش الف\n${line}\nمرکز فرماندهی مدیریت سالن\n\n⚡ دسترسی سریع به عملیات روزانه، درآمد، نوبت‌ها و تیم\n\n🛡️ نشست مدیریتی شما فعال است.\nاز داشبورد زیر یک بخش را انتخاب کن.`;
+  if (role === 'barber') return `💈  سالن پیرایش الف\n${line}\nپنل اختصاصی ${op?.name || 'همکار'}\n\n📅 برنامه و نوبت‌ها\n📊 عملکرد و درآمد\n🖼 نمونه‌کار و پروفایل\n\nاطلاعات این بخش فقط مربوط به حساب خودت است.`;
+  return `✦  A L E F   B A R B E R  ✦\n${line}\nبه تجربه رزرو آنلاین الف خوش آمدی 🌟\n\n✂️ انتخاب خدمت و آرایشگر\n📅 مشاهده ساعت‌های آزاد و رزرو\n🔔 دریافت رسید و یادآوری در بله\n\nبرای شروع، یکی از گزینه‌های زیر را انتخاب کن.`;
 }
 function slotList(db: Obj, opId: number, date: string, duration: number) {
   if ((db.off_days || []).some((x: Obj) => Number(x.operator_id) === opId && x.date === date)) return [];
@@ -296,6 +300,12 @@ async function bookingCallback(token: string, chat: string, sender: string, db: 
     s.start_time = time; s.step = 'contact_or_name'; await setSession(chat, s); return send(token, chat, 'برای ثبت سریع‌تر اطلاعات، دکمه اشتراک‌گذاری شماره و نام را بزن؛ یا اگر ترجیح می‌دهی اطلاعات را دستی وارد کن.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره و نام', request_contact: true }], [{ text: '✍️ ورود دستی اطلاعات' }]], resize_keyboard: true, one_time_keyboard: true });
   }
   return send(token, chat, 'مرحله رزرو شناخته نشد. /book را دوباره بزن.');
+}
+function jalaliTodayKey() {
+  const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Asia/Tehran' }).formatToParts(new Date());
+  const get = (key: string) => parts.find((part) => part.type === key)?.value || '';
+  const year = get('year'), month = get('month'), day = get('day');
+  return year && month && day ? `${year}/${month}/${day}` : '';
 }
 function jalaliMonthKey() {
   const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit' }).formatToParts(new Date());
@@ -385,6 +395,21 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
   if (data.startsWith('owner:')) {
     if (!isOwner) return send(token, chat, '⛔ این بخش فقط برای مدیر کل است.');
     const part = data.split(':')[1];
+    if (part === 'today') {
+      const today = jalaliTodayKey();
+      const rows = (db.bookings || []).filter((b: Obj) => !b.is_test && b.date === today && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+      const paidCount = rows.filter(paid).length;
+      const body = rows.map((b: Obj) => {
+        const name = (db.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id))?.name || b.operator_name || '—';
+        return `• ${b.start_time || '—'} | ${b.customer_name || 'مشتری'} | ${name} | ${paid(b) ? '✅' : '🕓'}`;
+      }).join('\\n') || 'برای امروز نوبتی ثبت نشده است.';
+      return send(token, chat, `📅 برنامه امروز سالن\\n${today}\\n\\n👥 تعداد نوبت: ${rows.length} | پرداخت موفق: ${paidCount}\\n\\n${body}`, keyboard(role));
+    }
+    if (part === 'pending') {
+      const rows = (db.bookings || []).filter((b: Obj) => !b.is_test && !paid(b) && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 15);
+      const total = rows.reduce((sum: number, b: Obj) => sum + Number(b.amount || 0), 0);
+      return send(token, chat, `⏳ نوبت‌های در انتظار پرداخت\\nتعداد: ${rows.length} | مبلغ این فهرست: ${toman(total)}\\n\\n${rows.map((b: Obj) => bookingText(b, db)).join('\\n\\n━━━━━━━━━━\\n\\n') || 'موردی وجود ندارد.'}`, keyboard(role));
+    }
     if (part === 'stats') { const all = db.bookings || []; const paidRows = all.filter(paid); const revenue = paidRows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0); return send(token, chat, `📊 گزارش کل سالن\n\n👥 آرایشگران: ${barberList(db).length}\n📅 کل نوبت‌ها: ${all.length}\n✅ پرداخت‌شده: ${paidRows.length}\n🕓 در انتظار پرداخت: ${all.length - paidRows.length}\n💰 مجموع پرداخت موفق: ${toman(revenue)}`, keyboard(role)); }
     if (part === 'revenue') {
       const month = jalaliMonthKey();
@@ -439,6 +464,11 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
   if (data.startsWith('barber:')) {
     if (role !== 'barber' || !op) return send(token, chat, '⛔ این بخش مخصوص آرایشگر متصل‌شده است.');
     const part = data.split(':')[1];
+    if (part === 'today') {
+      const today = jalaliTodayKey();
+      const rows = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId && !b.is_test && b.date === today && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(a.start_time || '').localeCompare(String(b.start_time || '')));
+      return send(token, chat, `📅 برنامه امروز شما\\n${today}\\n\\n${rows.map((b: Obj) => bookingText(b, db)).join('\\n\\n━━━━━━━━━━\\n\\n') || 'امروز نوبتی برای شما ثبت نشده است.'}`, keyboard(role));
+    }
     if (part === 'bookings') { const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId).slice(0, 15); return send(token, chat, list.length ? `📅 نوبت‌های شما\n\n${list.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی برای شما ثبت نشده است.', keyboard(role)); }
     if (part === 'stats') {
       const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()));
