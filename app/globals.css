@@ -683,3 +683,43 @@ a { text-underline-offset: 3px; }
  .booking-page.theme-dark .alef-mobile-booking-bar>a{background:#c6a77d;color:#211b16}
 }
 @media(prefers-reduced-motion:reduce){.booking-page *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+
+/* Customer theme engine: customer preference is isolated to this browser profile. */
+.booking-page[data-accent="silver"]{--alef-live-accent:#CBD5E1;--alef-live-accent-rgb:203,213,225;--alef-live-ink:#111923}
+.booking-page[data-accent="gold"]{--alef-live-accent:#C8A46D;--alef-live-accent-rgb:200,164,109;--alef-live-ink:#17130d}
+.booking-page[data-accent="copper"]{--alef-live-accent:#B86B43;--alef-live-accent-rgb:184,107,67;--alef-live-ink:#1a100c}
+.booking-page[data-accent="emerald"]{--alef-live-accent:#9EBD8B;--alef-live-accent-rgb:158,189,139;--alef-live-ink:#10170f}
+.booking-page[data-accent="ivory"]{--alef-live-accent:#9E7B4F;--alef-live-accent-rgb:158,123,79;--alef-live-ink:#1a1713}
+.booking-page .alef-brand-symbol{background:var(--alef-live-accent)!important;color:var(--alef-live-ink)!important}
+.booking-page .alef-eyebrow,.booking-page .alef-hero-copy h1 em,.booking-page .alef-about-panel h2 em{color:var(--alef-live-accent)!important}
+.booking-page .alef-primary-cta,.booking-page .alef-nav-cta,.booking-page .alef-mobile-booking-bar>a{background:var(--alef-live-accent)!important;color:var(--alef-live-ink)!important}
+.booking-page .booking-shell button[class*="bg-blue-600"],.booking-page .booking-shell button[class*="bg-purple-600"],.booking-page .booking-shell button[class*="bg-amber"]{background:var(--alef-live-accent)!important;color:var(--alef-live-ink)!important}
+.booking-page .booking-shell button:focus-visible,.booking-page .booking-shell input:focus,.booking-page .booking-shell select:focus{border-color:var(--alef-live-accent)!important;box-shadow:0 0 0 3px rgba(var(--alef-live-accent-rgb),.2)!important}
+.booking-page .alef-theme-toggle{border-color:rgba(var(--alef-live-accent-rgb),.3)!important}
+.booking-page .alef-theme-open{display:inline-flex;align-items:center;gap:7px}
+.alef-theme-backdrop{position:fixed;inset:0;z-index:200;display:grid;place-items:center;padding:18px;background:rgba(3,6,12,.72);backdrop-filter:blur(14px);animation:alefThemeFade .18s ease-out}
+.alef-theme-dialog{width:min(100%,480px);padding:25px;border:1px solid rgba(203,213,225,.2);border-radius:27px;background:linear-gradient(145deg,#171e29,#0d121b);color:#edf2f8;box-shadow:0 35px 100px rgba(0,0,0,.5);direction:rtl}
+.alef-theme-dialog-head{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin-bottom:22px}
+.alef-theme-kicker{font:9px Georgia,serif;letter-spacing:.18em;color:#9eacbd}
+.alef-theme-dialog h2{margin:8px 0 4px;font-size:23px;font-weight:800}
+.alef-theme-dialog p{margin:0;color:#9ba8b8;font-size:11px}
+.alef-theme-close{width:37px;height:37px;display:grid;place-items:center;border:1px solid #394453;border-radius:12px;background:#202a38;color:#dce5ef}
+.alef-theme-options{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.alef-theme-option{min-height:67px;display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid #303b49;border-radius:15px;background:#151d28;color:#e8eef5;text-align:right}
+.alef-theme-option>i{width:29px;height:29px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 3px rgba(255,255,255,.1)}
+.alef-theme-option>span{display:flex;flex:1;flex-direction:column;gap:3px}
+.alef-theme-option b{font-size:12px}.alef-theme-option small{font-size:9px;color:#93a1b2}
+.alef-theme-option>svg{color:#d8e2ee}
+.alef-theme-option.is-active{border-color:var(--alef-live-accent);background:rgba(var(--alef-live-accent-rgb),.1);box-shadow:0 0 0 1px rgba(var(--alef-live-accent-rgb),.15)}
+.alef-theme-mode{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:20px;padding-top:18px;border-top:1px solid #303b49;font-size:12px}
+.alef-theme-mode>div{display:flex;gap:6px;padding:4px;border-radius:12px;background:#0b111a}
+.alef-theme-mode button{display:flex;align-items:center;gap:6px;padding:8px 11px;border:0;border-radius:9px;background:transparent;color:#9eacbd;font-size:11px}
+.alef-theme-mode button.active{background:#d5deea;color:#121923;font-weight:800}
+.alef-theme-dialog-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}
+.alef-theme-reset,.alef-theme-save{min-height:43px;padding:0 16px;border-radius:12px;font-size:11px;font-weight:800}
+.alef-theme-reset{border:1px solid #394453;background:transparent;color:#b9c5d3}
+.alef-theme-save{border:1px solid var(--alef-live-accent);background:var(--alef-live-accent);color:#111923}
+@keyframes alefThemeFade{from{opacity:0}to{opacity:1}}
+@media(max-width:650px){.booking-page .alef-theme-open{width:40px;min-height:40px;padding:0;justify-content:center}.booking-page .alef-theme-open span{display:none}.alef-theme-dialog{padding:20px;border-radius:23px}.alef-theme-option{padding:9px;gap:8px}.alef-theme-option small{font-size:8px}}
+@media(prefers-reduced-motion:reduce){.alef-theme-backdrop{animation:none}}
