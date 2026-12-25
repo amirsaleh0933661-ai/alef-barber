@@ -135,6 +135,8 @@ export default function BookingPage() {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isDataLoaded, setIsDataLoaded] = useState<boolean>(false);
+  const [dataLoadError, setDataLoadError] = useState<boolean>(false);
   const [currentYear, setCurrentYear] = useState<number>(2026);
 
   const [db, setDb] = useState<any>({ 
@@ -193,6 +195,7 @@ export default function BookingPage() {
       const res = await fetch('/api/booking');
       const data = await res.json();
       setDb(data);
+      setDataLoadError(false);
 
       if (data.current_theme === 'light' || data.current_theme === 'dark') {
         setClientTheme(data.current_theme);
@@ -209,7 +212,9 @@ export default function BookingPage() {
       }
     } catch {
       console.error('خطا در بارگذاری اطلاعات');
+      setDataLoadError(true);
     } finally {
+      setIsDataLoaded(true);
       setTimeout(() => setIsRefreshing(false), 400);
     }
   };
@@ -1179,7 +1184,7 @@ export default function BookingPage() {
             <a href="#booking-start" className="alef-primary-cta">انتخاب زمان و رزرو <ArrowUpLeft size={17}/></a>
             <a href="#gallery" className="alef-text-link">دیدن نمونه‌کارها <ArrowLeft size={15}/></a>
           </div>
-          <div className="alef-hero-meta"><span><b>{availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{(db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
+          <div className="alef-hero-meta"><span><b>{!isDataLoaded ? '…' : dataLoadError ? '—' : availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{!isDataLoaded ? '…' : dataLoadError ? '—' : (db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
         </div>
         <div className="alef-hero-visual alef-barber-visual" aria-label="هویت بصری استودیوی پیرایش مردانه الف">
           <div className="alef-pole-backlight" aria-hidden="true"/>
