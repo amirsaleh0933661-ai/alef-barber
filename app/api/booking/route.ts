@@ -78,6 +78,8 @@ async function getDb() {
     } catch (err) { throw new Error('اتصال به پایگاه داده برقرار نشد.'); }
   }
 
+  if (!client && process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
+
   try {
     if (fs.existsSync(dbPath)) {
       return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
@@ -100,6 +102,8 @@ async function saveDb(data: any) {
       return;
     } catch (err) { throw new Error(err instanceof Error ? err.message : 'ذخیره در پایگاه داده انجام نشد.'); }
   }
+
+  if (process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
 
   try {
     data._version = Number(data._version || 0) + 1;
@@ -1114,11 +1118,10 @@ export async function POST(req: Request) {
     }
 
     if (body.action === 'reset_all_bookings') {
-      db.bookings = [];
-
-      await saveDb(db);
-
-      return NextResponse.json({ success: true });
+      return NextResponse.json({
+        success: false,
+        error: 'پاک‌کردن دسته‌جمعی نوبت‌ها غیرفعال است تا سوابق مالی و پیگیری‌ها حفظ شوند. نوبت‌ها را به‌صورت جداگانه لغو کنید.'
+      }, { status: 409 });
     }
 
     /* =========================================
