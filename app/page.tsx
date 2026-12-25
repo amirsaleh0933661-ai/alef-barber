@@ -153,6 +153,7 @@ export default function BookingPage() {
   });
 
   const [operatorId, setOperatorId] = useState<number>(1);
+  const [hasSelectedBarber, setHasSelectedBarber] = useState(false);
   const [bookingMode, setBookingMode] = useState<'specific' | 'first_available'>('specific');
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [selectedStartTime, setSelectedStartTime] = useState<string | null>(null);
@@ -418,8 +419,10 @@ export default function BookingPage() {
 
   const availableBarbers = (db.operators || []).filter((o: any) => o.role !== 'developer');
   const currentOp = availableBarbers.find((o: any) => Number(o.id) === Number(operatorId)) || availableBarbers[0] || { name: 'فرزاد' };
-  const effectiveAccent = customerThemeOverride ? clientAccent : (currentOp.theme_accent || 'gold');
-  const effectiveMode = customerThemeOverride ? clientTheme : (currentOp.theme_mode || db.current_theme || 'dark');
+  // The public studio landing page keeps its own identity until a customer chooses a barber.
+  // Barber branding is activated only for the selected barber's booking flow.
+  const effectiveAccent = customerThemeOverride ? clientAccent : (hasSelectedBarber ? (currentOp.theme_accent || 'gold') : 'gold');
+  const effectiveMode = customerThemeOverride ? clientTheme : (hasSelectedBarber ? (currentOp.theme_mode || db.current_theme || 'dark') : 'dark');
   const isDark = effectiveMode === 'dark';
   const c = {
     bg: isDark ? 'bg-[#08090d]' : 'bg-[#f4f5f8]',
@@ -1381,6 +1384,7 @@ export default function BookingPage() {
                         setBookingMode('first_available');
                         setSelectedDate(option.date);
                         setOperatorId(option.operator.id);
+                        setHasSelectedBarber(true);
                         setSelectedServices(option.services.map((service: any) => service.id));
                         setSelectedStartTime(option.time);
                       }}
@@ -1398,7 +1402,7 @@ export default function BookingPage() {
             {availableBarbers.map((op: any) => {
               const isSelected = operatorId === op.id;
               return (
-                <button key={op.id} type="button" onClick={() => { setBookingMode('specific'); setSelectedStartTime(null); setOperatorId(op.id); }} className={`p-4 rounded-2xl border text-right transition flex justify-between items-center ${isSelected && bookingMode === 'specific' ? c.buttonSelected : `${c.innerCard} ${c.text}`}`}>
+                <button key={op.id} type="button" onClick={() => { setBookingMode('specific'); setSelectedStartTime(null); setOperatorId(op.id); setHasSelectedBarber(true); }} className={`p-4 rounded-2xl border text-right transition flex justify-between items-center ${isSelected && bookingMode === 'specific' ? c.buttonSelected : `${c.innerCard} ${c.text}`}`}>
                   <div><span className="text-sm font-black block">{op.name}</span></div>
                   <div className={`w-3.5 h-3.5 rounded-full ${isSelected ? 'bg-white shadow' : 'bg-slate-400'}`}></div>
                 </button>
