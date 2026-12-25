@@ -6,7 +6,7 @@ import {
   AlertCircle, CheckCircle2, Scissors, Timer, Info, Share2, Copy, 
   X, Sun, Moon, Phone, MapPin, CreditCard, Lock, Image as ImageIcon, Ban,
   Download, ArrowLeft, Smartphone, Share, PlusSquare, Search, AlertTriangle, Trash2, RefreshCw,
-  Globe, MessageCircle, Navigation, ExternalLink, MapPinned,
+  Globe, MessageCircle, Navigation, ExternalLink, MapPinned, Zap, ArrowUpRight, ArrowDown,
 } from 'lucide-react';
 
 function InstagramSvg({ className = "w-4 h-4" }: { className?: string }) {
@@ -129,6 +129,7 @@ function PaymentTimer({ expiresAt, onExpire }: { expiresAt?: string; onExpire: (
 }
 
 export default function BookingPage() {
+  const [hasEntered, setHasEntered] = useState(false);
   const [shamsiDays, setShamsiDays] = useState<any[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
@@ -757,6 +758,8 @@ export default function BookingPage() {
 
   return (
     <main className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
+      {!hasEntered && <section className="alef-welcome" aria-label="خوش‌آمدگویی به الف باربر"><div className="alef-welcome-grain"/><div className="alef-welcome-orbit alef-welcome-orbit-one"/><div className="alef-welcome-orbit alef-welcome-orbit-two"/><div className="alef-welcome-content"><div className="alef-welcome-mark"><Scissors size={30}/><span>A</span></div><p className="alef-eyebrow">THE ART OF GROOMING · EST. ALEF</p><h1>استایل تو،<br/><span>امضای توست.</span></h1><p className="alef-welcome-copy">به تجربه‌ای متفاوت از آراستگی خوش آمدی؛ جایی که جزئیات، تفاوت را می‌سازند.</p><button type="button" className="alef-enter-button" onClick={() => setHasEntered(true)}>ورود به دنیای الف <ArrowUpRight size={18}/></button><div className="alef-welcome-foot"><span/> PREMIUM BARBER EXPERIENCE <span/></div></div><div className="alef-welcome-sideword">ALEF / BARBER</div></section>}
+
       <style jsx global>{`
         .booking-page { isolation:isolate; }
         .booking-page .booking-shell { position:relative; overflow:hidden; border-color:rgba(245,190,70,.18); box-shadow:0 24px 90px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.06); }
@@ -1031,6 +1034,12 @@ export default function BookingPage() {
           </div>
         </div>
       )}
+
+      <section className="alef-product-story" aria-label="ابزارهای حرفه‌ای آرایشگری"><div className="alef-story-heading"><span className="alef-story-kicker">THE TOOLS OF PRECISION</span><h2>هنر، از <span>ابزار درست</span> شروع می‌شود.</h2><p>جزئیاتی که یک اصلاح معمولی را به تجربه‌ای ماندگار تبدیل می‌کنند.</p></div><div className="alef-product-grid">
+        <article className="alef-product-card"><div className="alef-product-number">01 <span>/ 03</span></div><div className="alef-product-art"><div className="alef-art-halo"/><Scissors className="alef-tool-icon" strokeWidth={1.05}/></div><div className="alef-product-meta"><span>PRECISION CUT</span><h3>قیچی حرفه‌ای</h3><p>ظرافت در هر حرکت؛ کنترل کامل روی فرم و جزئیات.</p></div></article>
+        <article className="alef-product-card"><div className="alef-product-number">02 <span>/ 03</span></div><div className="alef-product-art"><div className="alef-art-halo"/><div className="alef-clipper-shape"><div className="alef-clipper-head"/><div className="alef-clipper-body"><i/><i/><i/></div><div className="alef-clipper-base"/></div></div><div className="alef-product-meta"><span>POWER & CONTROL</span><h3>ماشین اصلاح</h3><p>قدرت، دقت و تسلط برای ساختن یک فید تمیز.</p></div></article>
+        <article className="alef-product-card"><div className="alef-product-number">03 <span>/ 03</span></div><div className="alef-product-art"><div className="alef-art-halo"/><div className="alef-trimmer-shape"><div className="alef-trimmer-head"/><div className="alef-trimmer-body"><span/></div></div><Zap className="alef-trimmer-spark"/></div><div className="alef-product-meta"><span>DETAIL FINISH</span><h3>موزن و خط‌زن</h3><p>پرداخت نهایی و خطوط دقیق؛ تا آخرین میلی‌متر.</p></div></article>
+      </div><div className="alef-story-bottom"><span>SCROLL TO DISCOVER</span><ArrowDown size={16}/><span className="alef-story-line"/></div></section>
 
       {/* فرم اصلی رزرو */}
       <div className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
