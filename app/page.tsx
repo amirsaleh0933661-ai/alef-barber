@@ -392,7 +392,8 @@ export default function BookingPage() {
   }, [operatorId, db.services, bookingMode]);
 
   const toggleClientTheme = () => {
-    const next = clientTheme === 'dark' ? 'light' : 'dark';
+    const next = effectiveMode === 'dark' ? 'light' : 'dark';
+    setCustomerThemeOverride(true);
     setClientTheme(next);
   };
 
