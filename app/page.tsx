@@ -213,7 +213,7 @@ export default function BookingPage() {
       setDb(data);
       setDataLoadError(false);
 
-      if (data.current_theme === 'light' || data.current_theme === 'dark') {
+      if (!customerThemeOverride && (data.current_theme === 'light' || data.current_theme === 'dark')) {
         setClientTheme(data.current_theme);
       }
 
@@ -1235,12 +1235,12 @@ export default function BookingPage() {
             </div>
             <div className="alef-theme-options">
               {([{id:'silver',label:'نقره‌ای',sub:'Midnight Silver',color:'#CBD5E1'},{id:'gold',label:'طلایی',sub:'Obsidian Gold',color:'#C8A46D'},{id:'copper',label:'مسی',sub:'Copper Atelier',color:'#B86B43'},{id:'emerald',label:'زمردی',sub:'Emerald Club',color:'#9EBD8B'},{id:'ivory',label:'روشن',sub:'Ivory Editorial',color:'#E7DCC7'}] as const).map((theme) => (
-                <button key={theme.id} type="button" className={`alef-theme-option ${clientAccent === theme.id ? 'is-active' : ''}`} onClick={() => { setCustomerThemeOverride(true); setClientAccent(theme.id); }}>
-                  <i style={{background:theme.color}}/><span><b>{theme.label}</b><small>{theme.sub}</small></span>{clientAccent === theme.id && <CheckCircle2 size={18}/>}
+                <button key={theme.id} type="button" className={`alef-theme-option ${effectiveAccent === theme.id ? 'is-active' : ''}`} onClick={() => { setCustomerThemeOverride(true); setClientAccent(theme.id); }}>
+                  <i style={{background:theme.color}}/><span><b>{theme.label}</b><small>{theme.sub}</small></span>{effectiveAccent === theme.id && <CheckCircle2 size={18}/>}
                 </button>
               ))}
             </div>
-            <div className="alef-theme-mode"><span>حالت نمایش</span><div><button type="button" className={clientTheme === 'dark' ? 'active' : ''} onClick={() => { setCustomerThemeOverride(true); setClientTheme('dark'); }}><Moon size={15}/> تاریک</button><button type="button" className={clientTheme === 'light' ? 'active' : ''} onClick={() => { setCustomerThemeOverride(true); setClientTheme('light'); }}><Sun size={15}/> روشن</button></div></div>
+            <div className="alef-theme-mode"><span>حالت نمایش</span><div><button type="button" className={effectiveMode === 'dark' ? 'active' : ''} onClick={() => { setCustomerThemeOverride(true); setClientTheme('dark'); }}><Moon size={15}/> تاریک</button><button type="button" className={effectiveMode === 'light' ? 'active' : ''} onClick={() => { setCustomerThemeOverride(true); setClientTheme('light'); }}><Sun size={15}/> روشن</button></div></div>
             <div className="alef-theme-dialog-actions"><button type="button" className="alef-theme-reset" onClick={() => { setCustomerThemeOverride(false); setClientAccent('silver'); setClientTheme('dark'); }}>بازگشت به تم آرایشگر</button><button type="button" className="alef-theme-save" onClick={() => setShowThemePanel(false)}>اعمال ظاهر</button></div>
           </section>
         </div>
