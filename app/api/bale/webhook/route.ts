@@ -297,6 +297,12 @@ async function bookingCallback(token: string, chat: string, sender: string, db: 
   }
   return send(token, chat, 'مرحله رزرو شناخته نشد. /book را دوباره بزن.');
 }
+function jalaliMonthKey() {
+  const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit' }).formatToParts(new Date());
+  const year = parts.find((part) => part.type === 'year')?.value || '';
+  const month = parts.find((part) => part.type === 'month')?.value || '';
+  return year && month ? `${year}/${month}` : '';
+}
 function paid(b: Obj) { return String(b.payment_status || '').toUpperCase() === 'PAID'; }
 function bookingText(b: Obj, db: Obj) { const op = (db.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id)); return `👤 ${b.customer_name || 'مشتری'}\n📞 ${b.customer_phone || '-'}\n💈 ${op?.name || b.operator_name || '-'}\n📆 ${b.date || '-'} | ⏰ ${b.start_time || '-'} تا ${b.end_time || '-'}\n✂️ ${(b.services || []).join('، ') || '-'}\n💰 ${toman(b.amount)}\n${paid(b) ? '✅ پرداخت‌شده' : '🕓 در انتظار پرداخت'}\n🔖 کد: ${b.ref_id || b.id}`; }
 
@@ -381,7 +387,7 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
     const part = data.split(':')[1];
     if (part === 'stats') { const all = db.bookings || []; const paidRows = all.filter(paid); const revenue = paidRows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0); return send(token, chat, `📊 گزارش کل سالن\n\n👥 آرایشگران: ${barberList(db).length}\n📅 کل نوبت‌ها: ${all.length}\n✅ پرداخت‌شده: ${paidRows.length}\n🕓 در انتظار پرداخت: ${all.length - paidRows.length}\n💰 مجموع پرداخت موفق: ${toman(revenue)}`, keyboard(role)); }
     if (part === 'revenue') {
-      const month = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit' }).format(new Date()).replace(/[^0-9/]/g, '').replace('/', '/');
+      const month = jalaliMonthKey();
       const all = (db.bookings || []).filter((b: Obj) => !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()));
       const paidRows = all.filter(paid);
       const monthRows = paidRows.filter((b: Obj) => String(b.date || '').startsWith(month));
@@ -437,7 +443,7 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
     if (part === 'stats') {
       const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()));
       const paidRows = list.filter(paid);
-      const month = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit' }).format(new Date()).replace(/[^0-9/]/g, '');
+      const month = jalaliMonthKey();
       const monthPaid = paidRows.filter((b: Obj) => String(b.date || '').startsWith(month));
       const sum = (rows: Obj[]) => rows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0);
       const details = monthPaid.slice().sort((a: Obj, b: Obj) => String(b.paid_at || b.created_at || '').localeCompare(String(a.paid_at || a.created_at || ''))).slice(0, 12);
