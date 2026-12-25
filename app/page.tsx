@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Calendar, Clock, ShieldCheck, User, Sparkles, Tag, Check, 
   AlertCircle, CheckCircle2, Scissors, Timer, Info, Share2, Copy, 
@@ -166,6 +167,20 @@ export default function BookingPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   const [customInvoice, setCustomInvoice] = useState<any | null>(null);
+
+  useEffect(() => {
+    if (!customInvoice) return;
+    const previousOverflow = document.body.style.overflow;
+    const previousTouchAction = document.body.style.touchAction;
+    document.body.style.overflow = 'hidden';
+    document.body.style.touchAction = 'none';
+    document.body.dataset.alefPaymentScrollLock = 'true';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.body.style.touchAction = previousTouchAction;
+      delete document.body.dataset.alefPaymentScrollLock;
+    };
+  }, [customInvoice]);
   const [receipt, setReceipt] = useState<any | null>(null);
   const [baleLinkLoading, setBaleLinkLoading] = useState(false);
   const [copiedNote, setCopiedNote] = useState(false);
@@ -930,17 +945,18 @@ export default function BookingPage() {
       )}
 
       {/* صفحه پرداخت تیکارت */}
-      {customInvoice && (
+      {customInvoice && typeof document !== 'undefined' && createPortal((
         <div
-          className="fixed inset-0 z-[140] bg-slate-950/90 backdrop-blur-xl flex items-center justify-center p-3 sm:p-5 animate-fadeIn"
+          className="fixed inset-0 z-[9999] bg-[#020617]/90 backdrop-blur-2xl flex items-center justify-center px-3 py-[max(12px,env(safe-area-inset-top))] pb-[max(12px,env(safe-area-inset-bottom))] animate-fadeIn"
           role="presentation"
+          data-alef-payment-modal="true"
         >
           <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="alef-payment-dialog-title"
-            style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)', WebkitOverflowScrolling: 'touch' }}
-            className="relative w-full max-w-md overflow-y-auto overscroll-contain bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-amber-400/30 text-white rounded-[1.65rem] p-4 sm:p-6 shadow-[0_24px_90px_rgba(0,0,0,0.65)] space-y-3.5"
+            style={{ height: 'min(880px, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px))', maxHeight: 'calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)', WebkitOverflowScrolling: 'touch' }}
+            className="relative w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain bg-gradient-to-b from-[#111b31] via-slate-900 to-[#070d1b] border border-amber-300/35 text-white rounded-[1.65rem] p-4 sm:p-6 shadow-[0_30px_120px_rgba(0,0,0,0.8),0_0_45px_rgba(212,175,55,0.10)] space-y-3.5 ring-1 ring-white/10"
           >
             <button type="button" aria-label="بستن پنجره پرداخت" onClick={() => setCustomInvoice(null)} className="absolute top-3.5 left-3.5 p-2.5 text-slate-300 hover:text-white rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 transition z-30">
               <X className="w-4 h-4" />
@@ -1011,7 +1027,7 @@ export default function BookingPage() {
             </button>
           </section>
         </div>
-      )}
+      ), document.body)}
 
       {/* رسید کامل موفقیت با دکمه اسکرین‌شات */}
       {receipt && (
