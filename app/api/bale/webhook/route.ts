@@ -55,7 +55,7 @@ async function acquireReservationLock(): Promise<null | (() => Promise<void>)> {
     if (r.status === 'wait') await r.connect();
     const result = await r.set(key, nonce, 'PX', 60000, 'NX');
     if (result !== 'OK') return null;
-    return async () => { try { await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, nonce); } catch (e) { console.error('Reservation lock release failed', e); } };
+      try { await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, lockKey, nonce); }
   }
   if (localReservationBusy) return null;
   localReservationBusy = true;
