@@ -331,7 +331,14 @@ export async function GET(req: Request) {
   };
   const paidBookings = (db.bookings || []).filter((b: any) => b.payment_status === 'PAID');
   const { _version: _dbVersion, customer_bale_links: _customerBaleLinks, ...publicDb } = db;
-  const availabilityBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
+  // Availability is consumed only by confirmed, successfully paid bookings.
+  // Pending invoices are temporary payment attempts, not confirmed reservations.
+  const availabilityBookings = (db.bookings || []).filter((b: any) =>
+    String(b.payment_status || '').toUpperCase() === 'PAID' &&
+    String(b.status || '').toUpperCase() === 'CONFIRMED' &&
+    !b.is_test &&
+    !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
+  );
 
   if (operatorView) {
     const secret = String(process.env.AUTH_SECRET || '').trim();
@@ -574,37 +581,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ found: false }, { status: 404 });
       }
 
-      // اگر callback درگاه به هر دلیل نرسیده باشد، وضعیت را مستقیماً از تیکارت استعلام می‌کنیم.
-      if (String(booking.payment_status || '').toUpperCase() !== 'PAID' && booking.tcart_invoice_id) {
-        const apiKey = String(db?.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
-        const callbackSecret = String(db?.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '').trim();
-        if (apiKey) {
-          try {
-            const invoiceResponse = await getTcartInvoice({ apiKey, callbackSecret }, String(booking.tcart_invoice_id));
-            const invoice = invoiceResponse?.invoice || invoiceResponse?.data?.invoice || invoiceResponse?.data || invoiceResponse;
-            const externalOrderId = String(invoice.external_order_id || '');
-            const invoiceAmount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
-            const isPaid = String(invoice.status || '').toLowerCase() === 'paid'
-              && externalOrderId === String(booking.id)
-              && invoiceAmount === Number(booking.amount || 0);
-            if (isPaid) {
-              const firstConfirmation = String(booking.payment_status || '').toUpperCase() !== 'PAID';
-              booking.payment_status = 'PAID';
-              booking.status = 'CONFIRMED';
-              booking.paid_at = booking.paid_at || new Date().toISOString();
-              booking.confirmed_at = booking.confirmed_at || booking.paid_at;
-              booking.ref_id = String(invoice.tracking_code || booking.ref_id || booking.id);
-              if (firstConfirmation && booking.discount_applied) {
-                const discount = (db.discounts || []).find((d: any) => String(d.code).toUpperCase() === String(booking.discount_applied).toUpperCase());
-                if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1;
-              }
-              await saveDb(db);
-            }
-          } catch (error) {
-            console.error('TCart polling verification failed:', error);
-          }
-        }
-      }
+      // Only the signed /api/payment callback may finalize a payment. This prevents
+      // polling from bypassing the shared first-payment-wins lock.
 
       if (String(booking.payment_status || '').toUpperCase() === 'PAID') {
         resolveCustomerChatIdForBooking(db, booking);
@@ -628,6 +606,9 @@ export async function POST(req: Request) {
         return NextResponse.json({ found: true, paid: true, booking: { ...publicBooking, bale_link_access_token: _access || '' } });
       }
 
+      if (String(booking.payment_status || '').toUpperCase() === 'PAID_SLOT_CONFLICT') {
+        return NextResponse.json({ found: true, paid: false, review_required: true, message: 'پرداخت دریافت شده اما ساعت قبلاً توسط مشتری دیگری قطعی شده است. پشتیبانی سالن باید فوراً وضعیت را بررسی کند.' });
+      }
       return NextResponse.json({ found: true, paid: false });
     }
 
@@ -1184,8 +1165,20 @@ export async function POST(req: Request) {
         const reqEndTime = minsToTime(reqEndMins);
         const isOff = (db.off_days || []).some((d: any) => Number(d.operator_id) === opId && d.date === date);
         const inShift = (db.intervals || []).some((it: any) => Number(it.operator_id) === opId && it.date === date && reqStartMins >= timeToMins(it.start_time) && reqEndMins <= timeToMins(it.end_time));
-        const activeBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
-        const conflict = activeBookings.some((b: any) => Number(b.operator_id) === opId && b.date === date && reqStartMins < timeToMins(b.end_time || minsToTime(timeToMins(b.start_time) + Number(b.duration || 30))) && timeToMins(b.start_time) < reqEndMins);
+        // Pending invoices do not own a slot. Multiple customers may reach payment;
+        // the first server-verified successful payment wins the slot in /api/payment.
+        // Only confirmed/paid bookings block creation of another invoice.
+        const activeBookings = (db.bookings || []).filter((b: any) =>
+          String(b.payment_status || '').toUpperCase() === 'PAID' &&
+          String(b.status || '').toUpperCase() === 'CONFIRMED' &&
+          !b.is_test &&
+          !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
+        );
+        const conflict = activeBookings.some((b: any) =>
+          Number(b.operator_id) === opId && b.date === date &&
+          reqStartMins < timeToMins(b.end_time || minsToTime(timeToMins(b.start_time) + Number(b.duration || 30))) &&
+          timeToMins(b.start_time) < reqEndMins
+        );
         if (isOff || !inShift || conflict) return NextResponse.json({ success: false, error: 'این ساعت در برنامه آرایشگر آزاد نیست؛ لطفاً زمان دیگری انتخاب کنید.' }, { status: 409 });
         if ((db.bookings || []).some((b: any) => String(b.id) === String(booking_id))) return NextResponse.json({ success: false, error: 'شناسه رزرو تکراری است؛ دوباره تلاش کنید.' }, { status: 409 });
         const barberName = op.name || 'آرایشگر';
@@ -1209,6 +1202,7 @@ export async function POST(req: Request) {
           payment_status: 'PENDING_PAYMENT',
           notification_status: 'none',
           created_at: new Date().toISOString(),
+          expires_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
           customer_access_token: randomBytes(24).toString('hex')
         };
 
@@ -1266,6 +1260,7 @@ export async function POST(req: Request) {
               invoice_id: tcartData.invoice_id,
               access_token: pendingBooking.customer_access_token,
               tracking_code: tcartData.tracking_code,
+              expires_at: pendingBooking.expires_at,
               unique_amount_toman: tcartData.unique_amount_toman,
               card_number: tcartData.card_number_formatted,
               card_holder: tcartData.card_holder,
