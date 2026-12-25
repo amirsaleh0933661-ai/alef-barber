@@ -218,7 +218,8 @@ function keyboard(role: Role) {
     [{ text: '📊 درآمد و عملکرد', callback_data: 'barber:stats' }, { text: '✂️ خدمات من', callback_data: 'barber:services' }],
     [{ text: '🕒 شیفت و تعطیلات', callback_data: 'barber:shifts' }, { text: '🖼 نمونه‌کارها', callback_data: 'barber:portfolio' }],
     [{ text: '🎟 تخفیف‌های من', callback_data: 'barber:discounts' }, { text: '👤 پروفایل من', callback_data: 'barber:profile' }],
-    [{ text: '🧩 مدیریت در بله', callback_data: 'mg:home' }, { text: '🔗 اتصال حساب', callback_data: 'mg:myid' }],
+    [{ text: '🎨 ظاهر صفحه من', callback_data: 'barber:theme' }, { text: '🧩 مدیریت در بله', callback_data: 'mg:home' }],
+    [{ text: '🔗 اتصال حساب', callback_data: 'mg:myid' }],
     [{ text: '❔ راهنما', callback_data: 'help' }]
   ] };
   return { inline_keyboard: [
@@ -510,9 +511,38 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
       return send(token, chat, '💳 گزارش پرداخت\nموفق: ' + paidRows.length + ' | ' + toman(paidTotal) + '\nدر انتظار: ' + pending.length + ' | ' + toman(pendingTotal) + '\n\nبرای تأیید پرداخت دستی: /confirm شناسه‌نوبت|کدپرداخت', keyboard(role));
     }
   }
+  if (data.startsWith('barbertheme:')) {
+    if (role !== 'barber' || !op) return send(token, chat, '⛔ این تنظیم فقط برای حساب آرایشگر فعال است.');
+    const [, field, value] = data.split(':');
+    if (field === 'accent') {
+      const allowed = ['silver', 'gold', 'copper', 'emerald', 'ivory'];
+      if (!allowed.includes(value)) return send(token, chat, 'رنگ انتخاب‌شده معتبر نیست.', keyboard(role));
+      op.theme_accent = value;
+    } else if (field === 'mode') {
+      if (!['dark', 'light'].includes(value)) return send(token, chat, 'حالت نمایش معتبر نیست.', keyboard(role));
+      op.theme_mode = value;
+    } else {
+      return send(token, chat, 'گزینه نامعتبر است.', keyboard(role));
+    }
+    await saveDb(db);
+    return send(token, chat, `✅ ظاهر صفحه اختصاصی شما ذخیره شد.\nرنگ: ${op.theme_accent || 'gold'}\nحالت: ${op.theme_mode || 'dark'}\n\nمشتریان از این پس صفحه شما را با همین هویت بصری می‌بینند.`, keyboard(role));
+  }
   if (data.startsWith('barber:')) {
     if (role !== 'barber' || !op) return send(token, chat, '⛔ این بخش مخصوص آرایشگر متصل‌شده است.');
     const part = data.split(':')[1];
+    if (part === 'theme') {
+      const currentAccent = String(op.theme_accent || 'gold');
+      const currentMode = String(op.theme_mode || 'dark');
+      return send(token, chat, `🎨 هویت بصری صفحه شما\n\nرنگ فعلی: ${currentAccent}\nحالت فعلی: ${currentMode === 'light' ? 'روشن' : 'تاریک'}\n\nیک رنگ انتخاب کنید:`, {
+        inline_keyboard: [
+          [{text:'🌙 نقره‌ای',callback_data:'barbertheme:accent:silver'},{text:'✨ طلایی',callback_data:'barbertheme:accent:gold'}],
+          [{text:'🟤 مسی',callback_data:'barbertheme:accent:copper'},{text:'🌿 زمردی',callback_data:'barbertheme:accent:emerald'}],
+          [{text:'🤍 عاجی',callback_data:'barbertheme:accent:ivory'}],
+          [{text:'🌙 حالت تاریک',callback_data:'barbertheme:mode:dark'},{text:'☀️ حالت روشن',callback_data:'barbertheme:mode:light'}],
+          [{text:'↩️ بازگشت به منو',callback_data:'mg:home'}]
+        ]
+      });
+    }
     if (part === 'today') {
       const today = jalaliTodayKey();
       const rows = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId && !b.is_test && b.date === today && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: Obj, b: Obj) => String(a.start_time || '').localeCompare(String(b.start_time || '')));

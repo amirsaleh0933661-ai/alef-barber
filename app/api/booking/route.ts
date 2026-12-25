@@ -860,7 +860,9 @@ export async function POST(req: Request) {
         phone,
         instagram,
         min_advance_hours,
-        bale_chat_id
+        bale_chat_id,
+        theme_accent,
+        theme_mode
       } = body;
 
       const op = (db.operators || []).find(
@@ -880,6 +882,21 @@ export async function POST(req: Request) {
 
         if (bale_chat_id !== undefined) {
           op.bale_chat_id = bale_chat_id.trim();
+        }
+
+        // Each barber owns an independent public-facing visual identity.
+        if (theme_accent !== undefined) {
+          const allowedAccents = ['silver', 'gold', 'copper', 'emerald', 'ivory'];
+          if (!allowedAccents.includes(String(theme_accent))) {
+            return NextResponse.json({ success: false, error: 'رنگ انتخاب‌شده معتبر نیست.' }, { status: 400 });
+          }
+          op.theme_accent = String(theme_accent);
+        }
+        if (theme_mode !== undefined) {
+          if (!['dark', 'light'].includes(String(theme_mode))) {
+            return NextResponse.json({ success: false, error: 'حالت نمایش معتبر نیست.' }, { status: 400 });
+          }
+          op.theme_mode = String(theme_mode);
         }
 
         await saveDb(db);

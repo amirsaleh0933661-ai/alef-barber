@@ -812,3 +812,40 @@ a { text-underline-offset: 3px; }
 
 /* Safe-area aware scroll target: the fixed CTA must not cover the booking heading. */
 #booking-start { scroll-margin-top: 24px; }
+
+
+/* ALEF staff command center — premium glass surfaces and compact role navigation. */
+.alef-staff {
+  isolation: isolate;
+  max-width: 1440px !important;
+  background:
+    radial-gradient(ellipse at 92% 0%, rgba(198,164,109,.10), transparent 34%),
+    radial-gradient(ellipse at 0% 28%, rgba(100,130,170,.08), transparent 32%),
+    var(--alef-staff-bg, transparent);
+}
+.alef-staff > div:has(> div > h2) {
+  border-color: rgba(198,164,109,.20) !important;
+  background: linear-gradient(135deg, rgba(255,255,255,.055), rgba(255,255,255,.018)) !important;
+  box-shadow: 0 18px 55px rgba(0,0,0,.16), inset 0 1px 0 rgba(255,255,255,.055) !important;
+  backdrop-filter: blur(18px);
+}
+.alef-staff [class*="rounded-3xl"][class*="border"] {
+  transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+.alef-staff button {
+  -webkit-tap-highlight-color: transparent;
+}
+.alef-staff button:focus-visible,
+.alef-staff input:focus-visible,
+.alef-staff textarea:focus-visible,
+.alef-staff select:focus-visible {
+  outline: 2px solid #c6a77d;
+  outline-offset: 3px;
+}
+.alef-staff button[class*="py-2.5"][class*="rounded-xl"] {
+  min-height: 42px;
+}
+@media (max-width: 640px) {
+  .alef-staff { padding: 14px 12px 30px !important; }
+  .alef-staff > div:has(> div > h2) { border-radius: 22px !important; }
+}

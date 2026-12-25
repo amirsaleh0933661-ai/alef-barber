@@ -142,6 +142,8 @@ export default function OperatorPanel() {
 
   const [myMinAdvanceHours, setMyMinAdvanceHours] = useState('3');
   const [myBaleChatIdInput, setMyBaleChatIdInput] = useState('');
+  const [myThemeAccent, setMyThemeAccent] = useState<'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'>('gold');
+  const [myThemeMode, setMyThemeMode] = useState<'dark' | 'light'>('dark');
 
   const [barberDiscountCode, setBarberDiscountCode] = useState('');
   const [barberDiscountType, setBarberDiscountType] = useState<'percent' | 'fixed'>('percent');
@@ -276,6 +278,8 @@ export default function OperatorPanel() {
         const adv = updatedMe.min_advance_hours !== undefined && updatedMe.min_advance_hours !== null ? updatedMe.min_advance_hours : 3;
         setMyMinAdvanceHours(String(adv));
         setMyBaleChatIdInput(updatedMe.bale_chat_id || '');
+        setMyThemeAccent(['silver','gold','copper','emerald','ivory'].includes(updatedMe.theme_accent) ? updatedMe.theme_accent : 'gold');
+        setMyThemeMode(updatedMe.theme_mode === 'light' ? 'light' : 'dark');
       }
     }
   }, [db.operators]);
@@ -602,7 +606,9 @@ export default function OperatorPanel() {
         action: 'update_operator_profile',
         operator_id: operator.id,
         min_advance_hours: advanceHoursValue,
-        bale_chat_id: myBaleChatIdInput.trim()
+        bale_chat_id: myBaleChatIdInput.trim(),
+        theme_accent: myThemeAccent,
+        theme_mode: myThemeMode
       })
     });
 
@@ -615,6 +621,8 @@ export default function OperatorPanel() {
           const parsed = JSON.parse(currentStored);
           parsed.min_advance_hours = advanceHoursValue;
           parsed.bale_chat_id = myBaleChatIdInput.trim();
+          parsed.theme_accent = myThemeAccent;
+          parsed.theme_mode = myThemeMode;
           localStorage.setItem('op_session', JSON.stringify(parsed));
           setOperator(parsed);
         } catch {}
@@ -2288,6 +2296,44 @@ export default function OperatorPanel() {
             onSubmit={handleUpdateMyProfile}
             className={`${c.card} border p-5 rounded-3xl space-y-3.5`}
           >
+            <div className="relative overflow-hidden rounded-2xl border border-slate-700/60 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 p-4 text-white shadow-xl">
+              <div className="pointer-events-none absolute -left-10 -top-12 h-36 w-36 rounded-full border border-white/10 shadow-[0_0_0_18px_rgba(255,255,255,.025),0_0_0_38px_rgba(255,255,255,.02)]" />
+              <div className="relative flex items-start justify-between gap-3">
+                <div>
+                  <span className="text-[9px] font-black tracking-[.22em] text-slate-400">BARBER BRAND STUDIO</span>
+                  <h3 className="mt-1 text-sm font-black">هویت بصری صفحه اختصاصی شما</h3>
+                  <p className="mt-1 text-[10px] leading-6 text-slate-300">مشتری هنگام انتخاب شما، همین رنگ و حالت نمایش را در صفحه رزرو می‌بیند.</p>
+                </div>
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl border border-white/10 bg-white/10"><Sparkles className="h-5 w-5 text-amber-300"/></span>
+              </div>
+              <div className="relative mt-4 grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {([
+                  {id:'silver',label:'نقره‌ای',color:'#CBD5E1'},
+                  {id:'gold',label:'طلایی',color:'#C8A46D'},
+                  {id:'copper',label:'مسی',color:'#B86B43'},
+                  {id:'emerald',label:'زمردی',color:'#9EBD8B'},
+                  {id:'ivory',label:'عاجی',color:'#E7DCC7'}
+                ] as const).map((item) => (
+                  <button key={item.id} type="button" onClick={() => setMyThemeAccent(item.id)} className={`flex items-center justify-center gap-2 rounded-xl border px-2 py-2.5 text-[10px] font-black transition ${myThemeAccent === item.id ? 'border-white bg-white/15 text-white shadow-lg' : 'border-white/10 bg-black/20 text-slate-300 hover:bg-white/10'}`}>
+                    <span className="h-3.5 w-3.5 rounded-full ring-2 ring-white/20" style={{background:item.color}}/>
+                    {item.label}
+                    {myThemeAccent === item.id && <Check className="h-3 w-3"/>}
+                  </button>
+                ))}
+              </div>
+              <div className="relative mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 p-2.5">
+                <span className="text-[10px] font-bold text-slate-300">حالت نمایش صفحه مشتری</span>
+                <div className="flex gap-1 rounded-lg bg-black/30 p-1">
+                  <button type="button" onClick={() => setMyThemeMode('dark')} className={`flex items-center gap-1 rounded-md px-3 py-2 text-[10px] font-black ${myThemeMode === 'dark' ? 'bg-slate-100 text-slate-900' : 'text-slate-300'}`}><Moon className="h-3 w-3"/> تاریک</button>
+                  <button type="button" onClick={() => setMyThemeMode('light')} className={`flex items-center gap-1 rounded-md px-3 py-2 text-[10px] font-black ${myThemeMode === 'light' ? 'bg-slate-100 text-slate-900' : 'text-slate-300'}`}><Sun className="h-3 w-3"/> روشن</button>
+                </div>
+              </div>
+              <div className="relative mt-3 flex items-center gap-2 text-[9px] text-slate-400">
+                <span className="h-2 w-2 rounded-full bg-emerald-400"/>
+                پیش‌نمایش انتخاب شما: <b className="text-slate-100">{myThemeAccent.toUpperCase()} · {myThemeMode === 'dark' ? 'DARK' : 'LIGHT'}</b>
+              </div>
+            </div>
+
             <h3 className="text-xs font-black text-blue-500 flex items-center gap-1.5">
               <User className="w-4 h-4" />
               تنظیمات کارتابل و اعلان‌ها:
