@@ -437,7 +437,7 @@ export default function BookingPage() {
         if (Number(b.operator_id) !== Number(barber.id) || b.date !== candidateDate || b.is_test) return false;
         if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return false;
         const created = new Date(b.created_at || 0).getTime();
-        const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000;
+        const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 5 * 60 * 1000;
         return !expiredPending;
       });
       const minAdvance = Number(barber.min_advance_hours || 0) * 60;
@@ -958,7 +958,7 @@ export default function BookingPage() {
               </div>
             </div>
 
-            <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت پرداخت به پایان رسید.', 'error'); setCustomInvoice(null); try { sessionStorage.removeItem('alef_pending_payment'); } catch {} }} />
+            <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت نگه‌داشت موقت نوبت تمام شد؛ اگر پرداختی انجام نشده باشد، زمان دوباره آزاد می‌شود.', 'error'); setCustomInvoice(null); try { sessionStorage.removeItem('alef_pending_payment'); } catch {} void loadData(); }} />
 
             <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-4 sm:p-5 rounded-2xl border border-amber-400/15 text-center space-y-2.5 shadow-inner">
               <div className="space-y-1">
