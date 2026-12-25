@@ -196,6 +196,7 @@ export default function BookingPage() {
   const [clientTheme, setClientTheme] = useState<'dark' | 'light'>('dark');
   const [clientAccent, setClientAccent] = useState<'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'>('silver');
   const [customerThemeOverride, setCustomerThemeOverride] = useState(false);
+  const [customerThemeReady, setCustomerThemeReady] = useState(false);
   const [showThemePanel, setShowThemePanel] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -241,22 +242,24 @@ export default function BookingPage() {
       if (savedAccent && ['silver','gold','copper','emerald','ivory'].includes(savedAccent)) setClientAccent(savedAccent as any);
       if (savedMode === 'dark' || savedMode === 'light') setClientTheme(savedMode);
       setCustomerThemeOverride(Boolean(savedAccent || savedMode));
-    } catch {}
+    } catch {} finally { setCustomerThemeReady(true); }
   }, []);
 
   useEffect(() => {
+    if (!customerThemeReady) return;
     try {
       if (customerThemeOverride) localStorage.setItem('alef_customer_accent', clientAccent);
       else localStorage.removeItem('alef_customer_accent');
     } catch {}
-  }, [clientAccent, customerThemeOverride]);
+  }, [clientAccent, customerThemeOverride, customerThemeReady]);
 
   useEffect(() => {
+    if (!customerThemeReady) return;
     try {
       if (customerThemeOverride) localStorage.setItem('alef_customer_mode', clientTheme);
       else localStorage.removeItem('alef_customer_mode');
     } catch {}
-  }, [clientTheme, customerThemeOverride]);
+  }, [clientTheme, customerThemeOverride, customerThemeReady]);
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
