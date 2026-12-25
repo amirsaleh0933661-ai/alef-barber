@@ -26,5 +26,5 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run typecheck
       - run: npm run build
-      - name: Production API smoke tests
+      - name: API smoke tests
         run: npm run test:smoke
