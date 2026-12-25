@@ -1035,18 +1035,40 @@ export default function BookingPage() {
         </div>
       )}
 
-      <section className="alef-platform alef-simple-header" aria-label="الف باربر">
+      <section id="top" className="alef-platform alef-simple-header" aria-label="الف باربر">
         <header className="alef-platform-nav">
-          <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">الف</span><span><b>الف باربر</b><small>رزرو آنلاین نوبت</small></span></a>
+          <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">الف</span><span><b>{salon.name || 'الف باربر'}</b><small>STUDIO · رزرو آنلاین</small></span></a>
+          <nav className="alef-desktop-links" aria-label="ناوبری اصلی">
+            <a href="#services">خدمات</a><a href="#team">آرایشگران</a><a href="#gallery">نمونه‌کارها</a><a href="#about">درباره ما</a>
+          </nav>
           <div className="alef-header-actions">
             <button type="button" className="alef-theme-toggle" onClick={toggleClientTheme} aria-label={isDark ? 'فعال‌کردن تم روشن' : 'فعال‌کردن تم تیره'}>
-              {isDark ? <Sun size={17}/> : <Moon size={17}/>}
-              <span>{isDark ? 'حالت روشن' : 'حالت تیره'}</span>
+              {isDark ? <Sun size={17}/> : <Moon size={17}/>}<span>{isDark ? 'روشن' : 'تیره'}</span>
             </button>
-            <a className="alef-nav-cta" href="#booking-start">شروع نوبت‌دهی <ArrowUpLeft size={16}/></a>
+            <a className="alef-nav-cta" href="#booking-start">رزرو نوبت <ArrowUpLeft size={16}/></a>
           </div>
         </header>
       </section>
+      <section className="alef-editorial-hero" aria-labelledby="alef-hero-title">
+        <div className="alef-hero-copy">
+          <span className="alef-eyebrow"><i/> تجربه‌ای دقیق، آرام و شخصی</span>
+          <h1 id="alef-hero-title">استایل شما،<br/><em>امضای شماست.</em></h1>
+          <p>{salon.tagline || 'در استودیوی الف، جزئیات با دقت انتخاب می‌شوند؛ از مشاوره تا آخرین لمس استایل.'}</p>
+          <div className="alef-hero-actions">
+            <a href="#booking-start" className="alef-primary-cta">انتخاب زمان و رزرو <ArrowUpLeft size={17}/></a>
+            <a href="#gallery" className="alef-text-link">دیدن نمونه‌کارها <ArrowLeft size={15}/></a>
+          </div>
+          <div className="alef-hero-meta"><span><b>{availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{(db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
+        </div>
+        <div className="alef-hero-visual">
+          <img src="https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?auto=format&fit=crop&w=1400&q=88" alt="فضای مدرن و آرام استودیوی آرایش و پیرایش" fetchPriority="high"/>
+          <div className="alef-image-caption"><span>THE ALEF EXPERIENCE</span><b>زیبایی در سادگیِ جزئیات</b></div>
+          <div className="alef-image-index">01 <i/> 03</div>
+        </div>
+      </section>
+      <div className="alef-trust-strip" aria-label="ویژگی‌های خدمات">
+        <span><b>01</b> انتخاب آزادانه خدمات</span><span><b>02</b> مشاهده زمان‌های خالی</span><span><b>03</b> تأیید و پیگیری آنلاین</span><span><b>04</b> یادآوری از طریق بله</span>
+      </div>
 
       {showWelcome && (
         <div className="alef-welcome-backdrop" role="dialog" aria-modal="true" aria-labelledby="alef-welcome-title">
@@ -1105,7 +1127,7 @@ export default function BookingPage() {
         </div>
 
         {/* انتخاب آرایشگر */}
-        <div className="space-y-2.5">
+        <div id="team" className="space-y-2.5 alef-section-block">
           <label className={`text-xs font-bold ${c.text} flex items-center gap-1.5`}><User className="w-4 h-4 text-blue-500" /> انتخاب آرایشگر:</label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {availableBarbers.map((op: any) => {
@@ -1121,7 +1143,7 @@ export default function BookingPage() {
         </div>
 
         {/* بخش نمونه‌کارهای اختصاصی همان آرایشگر */}
-        <div className="space-y-2.5">
+        <div id="gallery" className="space-y-2.5 alef-section-block">
           <label className={`text-xs font-bold ${c.text} flex items-center gap-1.5`}>
             <ImageIcon className="w-4 h-4 text-purple-500" /> نمونه‌کارهای تخصصی {currentOp?.name}:
           </label>
@@ -1144,7 +1166,7 @@ export default function BookingPage() {
         </div>
 
         {/* خدمات */}
-        <div className={`${c.innerCard} border rounded-2xl p-4 sm:p-5 space-y-3`}>
+        <div id="services" className={`alef-services-panel ${c.innerCard} border rounded-2xl p-4 sm:p-5 space-y-3`}>
           <div className="flex justify-between items-center">
             <label className="text-xs font-bold flex items-center gap-1.5"><Scissors className="w-4 h-4 text-purple-500" /> خدمات اختصاصی:</label>
             <span className="text-[11px] bg-purple-500/15 text-purple-500 border border-purple-500/30 px-2.5 py-0.5 rounded-full font-bold">مجموع: {formatDuration(totalDuration)}</span>
@@ -1299,6 +1321,20 @@ export default function BookingPage() {
           </form>
         )}
 
+        <section id="about" className="alef-about-panel">
+          <div><span className="alef-eyebrow"><i/> THE ALEF STANDARD</span><h2>وقت شما ارزشمند است.<br/><em>رزرو هم باید همین‌قدر ساده باشد.</em></h2></div>
+          <p>خدمات و زمان‌های در دسترس را شفاف ببینید، چند خدمت را با هم انتخاب کنید و بدون تماس تلفنی درخواست نوبت خود را ثبت کنید. وضعیت پرداخت و تأیید نهایی نیز در همین صفحه قابل پیگیری است.</p>
+        </section>
+        <section className="alef-membership-strip">
+          <div><span>THE LITTLE DETAILS MATTER</span><h2>یک قرار برای رسیدگی به خودتان.</h2><p>با انتخاب زمان مناسب، باقی روز را با خیال راحت برنامه‌ریزی کنید.</p></div>
+          <a href="#booking-start">رزرو تجربه الف <ArrowUpLeft size={17}/></a>
+        </section>
+        <section id="reviews" className="alef-review-note">
+          <span className="alef-eyebrow"><i/> A BETTER BOOKING EXPERIENCE</span>
+          <h2>از انتخاب تا تأیید،<br/><em>همه‌چیز روشن و قابل پیگیری.</em></h2>
+          <div className="alef-review-points"><span><CheckCircle2/> زمان‌های واقعی ثبت‌شده توسط سالن</span><span><CheckCircle2/> محاسبه شفاف هزینه و مدت خدمات</span><span><CheckCircle2/> رسید و کد پیگیری پس از تأیید پرداخت</span></div>
+        </section>
+
         {/* بخش ارتباطی جمع‌وجور؛ کارت‌ها در هر دو تم کنتراست مستقل و ثابت دارند */}
         <section className={`pt-6 sm:pt-7 mt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} space-y-4`}>
           <div className="text-center space-y-1.5">
@@ -1354,6 +1390,10 @@ export default function BookingPage() {
             طراحی و توسعه: امیرمحمد صالحی · <a href="tel:09336616658" dir="ltr" className="hover:text-amber-500 transition-colors">09336616658</a>
           </div>
         </section>
+      </div>
+      <div className="alef-mobile-booking-bar">
+        <div><small>زمان مناسب خود را انتخاب کنید</small><b>رزرو آنلاین الف</b></div>
+        <a href="#booking-start">شروع رزرو <ArrowUpLeft size={16}/></a>
       </div>
 
     </main>
