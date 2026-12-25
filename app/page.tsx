@@ -421,8 +421,12 @@ export default function BookingPage() {
   const currentOp = availableBarbers.find((o: any) => Number(o.id) === Number(operatorId)) || availableBarbers[0] || { name: 'فرزاد' };
   // The public studio landing page keeps its own identity until a customer chooses a barber.
   // Barber branding is activated only for the selected barber's booking flow.
-  const effectiveAccent = customerThemeOverride ? clientAccent : (hasSelectedBarber ? (currentOp.theme_accent || 'gold') : 'gold');
-  const effectiveMode = customerThemeOverride ? clientTheme : (hasSelectedBarber ? (currentOp.theme_mode || db.current_theme || 'dark') : 'dark');
+  const effectiveAccent = hasSelectedBarber
+    ? (customerThemeOverride ? clientAccent : (currentOp.theme_accent || 'gold'))
+    : 'gold';
+  const effectiveMode = hasSelectedBarber
+    ? (customerThemeOverride ? clientTheme : (currentOp.theme_mode || db.current_theme || 'dark'))
+    : 'dark';
   const isDark = effectiveMode === 'dark';
   const c = {
     bg: isDark ? 'bg-[#08090d]' : 'bg-[#f4f5f8]',
