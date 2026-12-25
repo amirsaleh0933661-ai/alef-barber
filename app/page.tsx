@@ -994,14 +994,14 @@ export default function BookingPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="alef-payment-dialog-title"
-            style={{ height: 'min(880px, calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px))', maxHeight: 'calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)', WebkitOverflowScrolling: 'touch' }}
+            style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px)', WebkitOverflowScrolling: 'touch' }}
             className="relative w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain bg-gradient-to-b from-[#111b31] via-slate-900 to-[#070d1b] border border-amber-300/35 text-white rounded-[1.65rem] p-4 sm:p-6 shadow-[0_30px_120px_rgba(0,0,0,0.8),0_0_45px_rgba(212,175,55,0.10)] space-y-3.5 ring-1 ring-white/10"
           >
             <button type="button" aria-label="بستن پنجره پرداخت" onClick={() => setCustomInvoice(null)} className="absolute top-3.5 left-3.5 p-2.5 text-slate-300 hover:text-white rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 transition z-30">
               <X className="w-4 h-4" />
             </button>
 
-            <div className="sticky top-0 z-20 -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3 bg-slate-900/95 backdrop-blur-xl border-b border-white/[0.07] rounded-t-[1.65rem]">
+            <div className="sticky top-0 z-20 -mx-3 -mt-3 sm:-mx-5 sm:-mt-5 px-3 sm:px-5 pt-2.5 sm:pt-4 pb-2 bg-slate-900/95 backdrop-blur-xl border-b border-white/[0.07] rounded-t-[1.65rem]">
               <div className="flex items-center justify-between gap-3 pr-9">
                 <div className="text-right min-w-0">
                   <span className="text-[10px] sm:text-[11px] bg-amber-400/10 text-amber-300 border border-amber-300/20 px-3 py-1 rounded-full font-black inline-flex items-center gap-1.5">
@@ -1015,10 +1015,10 @@ export default function BookingPage() {
 
             <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت نگه‌داشت موقت نوبت تمام شد؛ اگر پرداختی انجام نشده باشد، زمان دوباره آزاد می‌شود.', 'error'); setCustomInvoice(null); try { sessionStorage.removeItem('alef_pending_payment'); } catch {} void loadData(); }} />
 
-            <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-4 sm:p-5 rounded-2xl border border-amber-400/15 text-center space-y-2.5 shadow-inner">
+            <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-3 sm:p-4 rounded-2xl border border-amber-400/15 text-center space-y-2.5 shadow-inner">
               <div className="space-y-1">
                 <span className="text-[11px] text-slate-400 block font-medium">مبلغ دقیق قابل واریز (با رقم یکتا):</span>
-                <div className="text-3xl font-black text-amber-300 font-mono tracking-tight drop-shadow-[0_0_18px_rgba(251,191,36,0.16)]">
+                <div className="text-2xl sm:text-3xl font-black text-amber-300 font-mono tracking-tight drop-shadow-[0_0_18px_rgba(251,191,36,0.16)]">
                   {customInvoice.unique_amount_toman?.toLocaleString('fa-IR')} <span className="text-xs font-normal text-slate-300">تومان</span>
                 </div>
                 <div className="text-sm font-bold text-emerald-400 font-mono">
@@ -1036,12 +1036,12 @@ export default function BookingPage() {
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-blue-950/80 via-slate-900 to-slate-950 p-4 rounded-2xl border border-blue-400/20 space-y-2.5 shadow-inner">
+            <div className="bg-gradient-to-br from-blue-950/80 via-slate-900 to-slate-950 p-3 sm:p-3.5 rounded-2xl border border-blue-400/20 space-y-2.5 shadow-inner">
               <div className="flex justify-between items-center text-xs text-blue-300">
                 <span>شماره کارت مقصد ({customInvoice.bank_name}):</span>
                 <span className="font-bold text-white">{customInvoice.card_holder}</span>
               </div>
-              <div className="font-mono text-xl font-black tracking-widest text-white text-center py-1.5 bg-black/40 rounded-xl border border-blue-500/20">
+              <div className="font-mono text-lg sm:text-xl font-black tracking-widest text-white text-center py-1.5 bg-black/40 rounded-xl border border-blue-500/20">
                 {customInvoice.card_number}
               </div>
               <button onClick={() => { navigator.clipboard.writeText(customInvoice.card_number); showToast('شماره کارت کپی شد ✓', 'success'); }} className="w-full bg-blue-600 hover:bg-blue-500 text-white text-xs py-2.5 rounded-xl font-bold transition flex items-center justify-center gap-2">
@@ -1049,7 +1049,7 @@ export default function BookingPage() {
               </button>
             </div>
 
-            <div className="bg-emerald-500/10 border border-emerald-500/30 p-3.5 rounded-2xl flex items-center gap-3 text-right">
+            <div className="bg-emerald-500/10 border border-emerald-500/30 p-2.5 rounded-xl flex items-center gap-2.5 text-right">
               <RefreshCw className="w-5 h-5 text-emerald-400 animate-spin shrink-0" />
               <div className="space-y-0.5">
                 <p className="text-xs font-bold text-emerald-300">در انتظار تأیید خودکار واریز...</p>
@@ -1057,7 +1057,7 @@ export default function BookingPage() {
               </div>
             </div>
 
-            <button onClick={() => { void checkCurrentPayment(true); }} className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-black transition flex items-center justify-center gap-2">
+            <button onClick={() => { void checkCurrentPayment(true); }} className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-sm font-black transition flex items-center justify-center gap-2">
               <RefreshCw className="w-4 h-4" /> بررسی وضعیت پرداخت
             </button>
             <p className="text-[10px] text-slate-400 text-center">وضعیت پرداخت به‌صورت خودکار بررسی می‌شود؛ پس از تأیید درگاه، رسید موفقیت بدون نیاز به کلیک نمایش داده خواهد شد.</p>
