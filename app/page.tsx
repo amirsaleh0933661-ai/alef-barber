@@ -201,7 +201,6 @@ export default function BookingPage() {
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
   };
 
   const loadData = async () => {
