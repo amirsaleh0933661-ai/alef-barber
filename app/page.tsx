@@ -931,25 +931,39 @@ export default function BookingPage() {
 
       {/* صفحه پرداخت تیکارت */}
       {customInvoice && (
-        <div className="fixed inset-0 z-[120] bg-black/85 backdrop-blur-3xl flex items-center justify-center p-4 animate-fadeIn">
-          <div className="max-w-md w-full bg-slate-900 border border-amber-500/40 text-white rounded-3xl p-6 sm:p-7 shadow-2xl space-y-4 relative">
-            <button onClick={() => setCustomInvoice(null)} className="absolute top-4 left-4 p-2 text-slate-400 hover:text-white rounded-xl bg-white/10 transition z-10">
+        <div
+          className="fixed inset-0 z-[140] bg-slate-950/90 backdrop-blur-xl flex items-center justify-center p-3 sm:p-5 animate-fadeIn"
+          role="presentation"
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="alef-payment-dialog-title"
+            style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)', WebkitOverflowScrolling: 'touch' }}
+            className="relative w-full max-w-md overflow-y-auto overscroll-contain bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 border border-amber-400/30 text-white rounded-[1.65rem] p-4 sm:p-6 shadow-[0_24px_90px_rgba(0,0,0,0.65)] space-y-3.5"
+          >
+            <button type="button" aria-label="بستن پنجره پرداخت" onClick={() => setCustomInvoice(null)} className="absolute top-3.5 left-3.5 p-2.5 text-slate-300 hover:text-white rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 transition z-30">
               <X className="w-4 h-4" />
             </button>
 
-            <div className="text-center space-y-1.5 border-b border-slate-800 pb-3">
-              <span className="text-[11px] bg-amber-500/15 text-amber-400 border border-amber-500/30 px-3.5 py-1 rounded-full font-black inline-flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-amber-400" /> درگاه پرداخت امن کارت‌به‌کارت
-              </span>
-              <h3 className="text-xs font-bold text-slate-300 mt-2">کد پیگیری فاکتور: <span className="font-mono text-white font-black">{customInvoice.tracking_code}</span></h3>
+            <div className="sticky top-0 z-20 -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3 bg-slate-900/95 backdrop-blur-xl border-b border-white/[0.07] rounded-t-[1.65rem]">
+              <div className="flex items-center justify-between gap-3 pr-9">
+                <div className="text-right min-w-0">
+                  <span className="text-[10px] sm:text-[11px] bg-amber-400/10 text-amber-300 border border-amber-300/20 px-3 py-1 rounded-full font-black inline-flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5" /> پرداخت امن کارت‌به‌کارت
+                  </span>
+                  <h3 id="alef-payment-dialog-title" className="text-xs font-bold text-slate-300 mt-2 truncate">فاکتور پرداخت · <span className="font-mono text-white font-black">{customInvoice.tracking_code}</span></h3>
+                </div>
+                <span className="shrink-0 w-9 h-9 rounded-xl bg-amber-400/10 border border-amber-300/20 grid place-items-center text-amber-300"><CreditCard className="w-4 h-4" /></span>
+              </div>
             </div>
 
             <PaymentTimer expiresAt={customInvoice.expires_at} onExpire={() => { showToast('مهلت پرداخت به پایان رسید.', 'error'); setCustomInvoice(null); try { sessionStorage.removeItem('alef_pending_payment'); } catch {} }} />
 
-            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 text-center space-y-2.5">
+            <div className="bg-gradient-to-br from-slate-950 to-slate-900 p-4 sm:p-5 rounded-2xl border border-amber-400/15 text-center space-y-2.5 shadow-inner">
               <div className="space-y-1">
                 <span className="text-[11px] text-slate-400 block font-medium">مبلغ دقیق قابل واریز (با رقم یکتا):</span>
-                <div className="text-2xl font-black text-amber-400 font-mono">
+                <div className="text-3xl font-black text-amber-300 font-mono tracking-tight drop-shadow-[0_0_18px_rgba(251,191,36,0.16)]">
                   {customInvoice.unique_amount_toman?.toLocaleString('fa-IR')} <span className="text-xs font-normal text-slate-300">تومان</span>
                 </div>
                 <div className="text-sm font-bold text-emerald-400 font-mono">
@@ -967,7 +981,7 @@ export default function BookingPage() {
               </div>
             </div>
 
-            <div className="bg-gradient-to-br from-blue-950/80 to-slate-900 p-4 rounded-2xl border border-blue-800/50 space-y-2.5">
+            <div className="bg-gradient-to-br from-blue-950/80 via-slate-900 to-slate-950 p-4 rounded-2xl border border-blue-400/20 space-y-2.5 shadow-inner">
               <div className="flex justify-between items-center text-xs text-blue-300">
                 <span>شماره کارت مقصد ({customInvoice.bank_name}):</span>
                 <span className="font-bold text-white">{customInvoice.card_holder}</span>
@@ -995,7 +1009,7 @@ export default function BookingPage() {
             <button onClick={() => setCustomInvoice(null)} className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-bold transition">
               بستن صفحه پرداخت
             </button>
-          </div>
+          </section>
         </div>
       )}
 
@@ -1570,10 +1584,12 @@ export default function BookingPage() {
           </div>
         </section>
       </div>
-      <div className="alef-mobile-booking-bar">
-        <div><small>زمان مناسب خود را انتخاب کنید</small><b>رزرو آنلاین الف</b></div>
-        <a href="#booking-start">شروع رزرو <ArrowUpLeft size={16}/></a>
-      </div>
+      {!customInvoice && !receipt && (
+        <div className="alef-mobile-booking-bar">
+          <div><small>زمان مناسب خود را انتخاب کنید</small><b>رزرو آنلاین الف</b></div>
+          <a href="#booking-start">شروع رزرو <ArrowUpLeft size={16}/></a>
+        </div>
+      )}
 
     </main>
   );
