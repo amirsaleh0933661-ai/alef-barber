@@ -994,9 +994,20 @@ export default function OperatorPanel() {
 
     const totalTodayClients = todayBookings.length;
 
-    const totalTodayRevenue = todayBookings.reduce(
+    const isRevenueBooking = (b: any) =>
+      String(b.payment_status || '').toUpperCase() === 'PAID' &&
+      !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase());
+    const paidTodayBookings = todayBookings.filter(isRevenueBooking);
+    const totalTodayRevenue = paidTodayBookings.reduce(
       (acc: number, b: any) => acc + Number(b.amount || 0),
       0
+    );
+    const monthKey = todayDate.slice(0, 7);
+    const monthBookings = monthKey ? allBookings.filter((b: any) => String(b.date || '').startsWith(monthKey)) : [];
+    const paidMonthBookings = monthBookings.filter(isRevenueBooking);
+    const totalMonthRevenue = paidMonthBookings.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+    const pendingMonthBookings = monthBookings.filter((b: any) =>
+      !isRevenueBooking(b) && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
     );
 
     const operatorStats = barbers.map((op: any) => {
@@ -1015,15 +1026,16 @@ export default function OperatorPanel() {
           ? Math.round((countToday / totalTodayClients) * 100)
           : 0;
 
-      const revenueToday = opTodayBookings.reduce(
-        (acc: number, b: any) => acc + Number(b.amount || 0),
-        0
-      );
-
-      const totalRevenue = opAllBookings.reduce(
-        (acc: number, b: any) => acc + Number(b.amount || 0),
-        0
-      );
+      const paidOpToday = opTodayBookings.filter(isRevenueBooking);
+      const revenueToday = paidOpToday.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+      const paidOpAll = opAllBookings.filter(isRevenueBooking);
+      const totalRevenue = paidOpAll.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+      const monthOpBookings = monthBookings.filter((b: any) => Number(b.operator_id) === Number(op.id));
+      const paidMonthOp = monthOpBookings.filter(isRevenueBooking);
+      const monthRevenue = paidMonthOp.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+      const pendingMonthCount = monthOpBookings.filter((b: any) =>
+        !isRevenueBooking(b) && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
+      ).length;
 
       return {
         ...op,
@@ -1031,6 +1043,10 @@ export default function OperatorPanel() {
         percentToday,
         revenueToday,
         totalRevenue,
+        monthRevenue,
+        monthBookingsCount: monthOpBookings.length,
+        monthPaidCount: paidMonthOp.length,
+        pendingMonthCount,
         totalClients: opAllBookings.length
       };
     });
@@ -1038,6 +1054,11 @@ export default function OperatorPanel() {
     return {
       totalTodayClients,
       totalTodayRevenue,
+      totalMonthRevenue,
+      paidMonthCount: paidMonthBookings.length,
+      pendingMonthCount: pendingMonthBookings.length,
+      monthBookingsCount: monthBookings.length,
+      monthKey,
       operatorStats
     };
   }, [db, todayDate, realBookings]);
@@ -1715,6 +1736,44 @@ export default function OperatorPanel() {
                 })}
               </div>
             )}
+          </div>
+
+          <div className={`${c.card} border p-5 rounded-3xl space-y-4`}>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-700/40 pb-3">
+              <div>
+                <h3 className="text-sm font-black flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-400"/> گزارش مالی تفکیکی ماه</h3>
+                <p className={`text-[10px] ${c.muted} mt-1`}>مبنای درآمد فقط پرداخت‌های تأییدشده است · نوبت تستی و لغوشده محاسبه نمی‌شود.</p>
+              </div>
+              <span className="text-[11px] font-mono text-emerald-400">{salonAnalytics.monthKey || '—'}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>درآمد قطعی</span><b className="block mt-1 text-sm text-emerald-400">{Number(salonAnalytics.totalMonthRevenue).toLocaleString('fa-IR')}</b><small className={c.muted}>تومان</small></div>
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>پرداخت موفق</span><b className="block mt-1 text-sm">{Number(salonAnalytics.paidMonthCount).toLocaleString('fa-IR')}</b><small className={c.muted}>نوبت</small></div>
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>در انتظار</span><b className="block mt-1 text-sm text-amber-400">{Number(salonAnalytics.pendingMonthCount).toLocaleString('fa-IR')}</b><small className={c.muted}>نوبت</small></div>
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>کل رزروها</span><b className="block mt-1 text-sm">{Number(salonAnalytics.monthBookingsCount).toLocaleString('fa-IR')}</b><small className={c.muted}>نوبت</small></div>
+            </div>
+            <div className="space-y-2">
+              <h4 className="text-xs font-black">عملکرد هر آرایشگر</h4>
+              {salonAnalytics.operatorStats.map((stat: any) => (
+                <div key={stat.id} className={`${c.innerCard} border rounded-xl p-3 space-y-2`}>
+                  <div className="flex justify-between gap-3"><b className="text-xs">{stat.name}</b><b className="text-xs text-emerald-400">{Number(stat.monthRevenue).toLocaleString('fa-IR')} تومان</b></div>
+                  <div className={`grid grid-cols-3 gap-2 text-[10px] ${c.muted}`}>
+                    <span>{Number(stat.monthPaidCount).toLocaleString('fa-IR')} پرداخت</span>
+                    <span>{Number(stat.pendingMonthCount).toLocaleString('fa-IR')} در انتظار</span>
+                    <span>{Number(stat.monthBookingsCount).toLocaleString('fa-IR')} رزرو</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-950/70 overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{width:`${salonAnalytics.totalMonthRevenue ? Math.min(100,stat.monthRevenue/salonAnalytics.totalMonthRevenue*100) : 0}%`}}/></div>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-2">
+              <h4 className="text-xs font-black">ریز تراکنش‌های پرداخت‌شده ماه</h4>
+              {realBookings.filter((b: any) => String(b.date || '').startsWith(salonAnalytics.monthKey) && String(b.payment_status || '').toUpperCase() === 'PAID' && !['CANCELLED','CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: any,b: any) => String(b.paid_at || b.created_at || '').localeCompare(String(a.paid_at || a.created_at || ''))).slice(0,20).map((b: any) => {
+                const barberName = (db.operators || []).find((x: any) => Number(x.id) === Number(b.operator_id))?.name || b.operator_name || '—';
+                return <div key={b.id} className="flex items-start justify-between gap-3 border-b border-slate-700/30 pb-2 text-[10px]"><div className="min-w-0"><b className="block">{barberName} · {b.customer_name || 'مشتری'}</b><span className={c.muted}>{b.date} · {b.start_time || '—'} · {(b.services || []).join('، ')}</span><span className={`block ${c.muted}`}>کد: {b.ref_id || b.id}</span></div><b className="shrink-0 text-emerald-400">{Number(b.amount || 0).toLocaleString('fa-IR')} تومان</b></div>;
+              })}
+              {salonAnalytics.paidMonthCount === 0 && <p className={`text-[11px] ${c.muted} text-center py-3`}>در این ماه پرداخت تأییدشده‌ای ثبت نشده است.</p>}
+            </div>
           </div>
 
           <div className={`${c.card} border p-5 rounded-3xl space-y-3`}>
