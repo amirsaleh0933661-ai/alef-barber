@@ -386,6 +386,14 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
   if(data.startsWith('mg:')){if(role!=='owner'&&role!=='barber')return send(token,chat,'دسترسی مجاز نیست.');return manageAction(token,chat,sender,db,role,op,data);}
   const ownId = Number(op?.id); const isOwner = role === 'owner';
   if (data === 'menu') return send(token, chat, menuText(role, op), keyboard(role));
+  if (data === 'customer:link' && role === 'customer') {
+    await setSession(chat, { step: 'customer_link_phone' });
+    return send(token, chat, '🔔 اتصال امن شماره تماس\\n\\nبرای دریافت رسید پرداخت، یادآوری نوبت و مشاهده رزروهای سایت در همین گفت‌وگو، شماره‌ای را که هنگام رزرو وارد می‌کنی به اشتراک بگذار.\\n\\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', {
+      keyboard: [[{ text: '📲 اشتراک‌گذاری شماره خودم', request_contact: true }], [{ text: 'انصراف' }]],
+      resize_keyboard: true,
+      one_time_keyboard: true
+    });
+  }
   if (data === 'help') return send(token, chat, role === 'owner' ? '👑 مدیریت سالن، پرسنل، خدمات، شیفت‌ها، تخفیف‌ها و نوبت‌ها از داخل همین ربات انجام می‌شود. از دکمه «مدیریت مستقل در بله» استفاده کن.' : role === 'barber' ? '💈 خدمات، شیفت‌ها، تعطیلات، تخفیف، نمونه‌کار و اطلاعات حساب را از منوی «مدیریت مستقل در بله» انجام بده. نیازی به سایت یا دستور متنی نیست.' : 'برای رزرو نوبت، پیگیری، مشاهده خدمات و آرایشگران از دکمه‌های همین ربات استفاده کن.');
   if (data === 'public:services') { const rows = (db.services || []).map((s: Obj) => { const b = (db.operators || []).find((x: Obj) => Number(x.id) === Number(s.operator_id)); return `• ${s.title} — ${toman(s.price)} / ${s.duration || 30} دقیقه (${b?.name || 'آرایشگر'})`; }); return send(token, chat, rows.length ? `✂️ خدمات و تعرفه‌ها\n\n${rows.join('\n')}` : 'خدمتی ثبت نشده است.', keyboard(role)); }
   if (data === 'public:barbers') { const rows = barberList(db); return send(token, chat, rows.length ? `💈 آرایشگران\n\n${rows.map((x: Obj) => `• ${x.name}`).join('\n')}` : 'آرایشگری ثبت نشده است.', keyboard(role)); }
