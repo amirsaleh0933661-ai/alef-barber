@@ -6,7 +6,7 @@ import {
   AlertCircle, CheckCircle2, Scissors, Timer, Info, Share2, Copy, 
   X, Sun, Moon, Phone, MapPin, CreditCard, Lock, Image as ImageIcon, Ban,
   Download, ArrowLeft, Smartphone, Share, PlusSquare, Search, AlertTriangle, Trash2, RefreshCw,
-  Globe, MessageCircle, Navigation, ExternalLink, MapPinned, Zap, ArrowUpRight, ArrowDown,
+  Globe, MessageCircle, Navigation, ExternalLink, MapPinned, Zap, ArrowUpRight, ArrowDown, ArrowUpLeft, Play,
 } from 'lucide-react';
 
 function InstagramSvg({ className = "w-4 h-4" }: { className?: string }) {
@@ -129,7 +129,7 @@ function PaymentTimer({ expiresAt, onExpire }: { expiresAt?: string; onExpire: (
 }
 
 export default function BookingPage() {
-  const [hasEntered, setHasEntered] = useState(false);
+  const [hasEntered, setHasEntered] = useState(true);
   const [shamsiDays, setShamsiDays] = useState<any[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
@@ -758,7 +758,6 @@ export default function BookingPage() {
 
   return (
     <main className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
-      {!hasEntered && <section className="alef-welcome" aria-label="خوش‌آمدگویی به الف باربر"><div className="alef-welcome-grain"/><div className="alef-welcome-orbit alef-welcome-orbit-one"/><div className="alef-welcome-orbit alef-welcome-orbit-two"/><div className="alef-welcome-content"><div className="alef-welcome-mark"><Scissors size={30}/><span>A</span></div><p className="alef-eyebrow">THE ART OF GROOMING · EST. ALEF</p><h1>استایل تو،<br/><span>امضای توست.</span></h1><p className="alef-welcome-copy">به تجربه‌ای متفاوت از آراستگی خوش آمدی؛ جایی که جزئیات، تفاوت را می‌سازند.</p><button type="button" className="alef-enter-button" onClick={() => setHasEntered(true)}>ورود به دنیای الف <ArrowUpRight size={18}/></button><div className="alef-welcome-foot"><span/> PREMIUM BARBER EXPERIENCE <span/></div></div><div className="alef-welcome-sideword">ALEF / BARBER</div></section>}
 
       <style jsx global>{`
         .booking-page { isolation:isolate; }
@@ -1035,47 +1034,27 @@ export default function BookingPage() {
         </div>
       )}
 
-      <section className="alef-scissor-story" aria-label="تجربه هنری الف باربر">
-        <div className="alef-story-sticky">
-          <div className="alef-scene-glow alef-scene-glow-a"/>
-          <div className="alef-scene-glow alef-scene-glow-b"/>
-          <div className="alef-scene-grid"/>
-          <div className="alef-scene-top"><span>THE ART OF ALEF</span><span>01 — CRAFT / PRECISION</span></div>
-          <div className="alef-scene-copy alef-scene-copy-left"><span className="alef-scene-index">01 / THE CRAFT</span><h2>هر استایل،<br/><em>یک اثر هنری.</em></h2><p>اینجا همه‌چیز از دقت شروع می‌شود؛ از اولین حرکت قیچی تا آخرین جزئیات.</p></div>
-          <div className="alef-scissor-stage">
-            <div className="alef-scissor-orbit alef-orbit-a"/><div className="alef-scissor-orbit alef-orbit-b"/>
-            <div className="alef-scissor-shadow"/>
-            <svg className="alef-hero-scissors" viewBox="0 0 400 400" role="img" aria-label="قیچی آرایشگری سه‌بعدی">
-              <defs>
-                <linearGradient id="alefBlade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff0cf"/><stop offset=".22" stopColor="#bda477"/><stop offset=".48" stopColor="#f8e6bf"/><stop offset=".72" stopColor="#706047"/><stop offset="1" stopColor="#e4c995"/></linearGradient>
-                <linearGradient id="alefHandle" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f6e2b9"/><stop offset=".35" stopColor="#8e7147"/><stop offset=".65" stopColor="#d8bb88"/><stop offset="1" stopColor="#4a3b29"/></linearGradient>
-                <filter id="alefMetalShadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="7"/><feOffset dy="12"/><feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-              </defs>
-              <g className="alef-scissor-arm alef-scissor-upper" filter="url(#alefMetalShadow)">
-                <path d="M200 190 L52 35 Q43 26 54 42 L187 211 Q197 221 205 208 Z" fill="url(#alefBlade)" stroke="#f4dfb6" strokeWidth="2"/>
-                <path d="M57 39 L183 194" stroke="#fff4dc" strokeWidth="2" opacity=".8"/>
-                <path d="M198 195 C172 229 135 270 112 310 C99 333 75 342 56 326 C35 308 45 278 69 268 C91 258 115 273 116 296" fill="none" stroke="url(#alefHandle)" strokeWidth="17" strokeLinecap="round"/>
-                <path d="M198 195 C172 229 135 270 112 310 C99 333 75 342 56 326 C35 308 45 278 69 268 C91 258 115 273 116 296" fill="none" stroke="#f3dfb8" strokeWidth="2" opacity=".75"/>
-              </g>
-              <g className="alef-scissor-arm alef-scissor-lower" filter="url(#alefMetalShadow)">
-                <path d="M200 190 L348 35 Q357 26 346 42 L213 211 Q203 221 195 208 Z" fill="url(#alefBlade)" stroke="#f4dfb6" strokeWidth="2"/>
-                <path d="M343 39 L217 194" stroke="#fff4dc" strokeWidth="2" opacity=".8"/>
-                <path d="M202 195 C228 229 265 270 288 310 C301 333 325 342 344 326 C365 308 355 278 331 268 C309 258 285 273 284 296" fill="none" stroke="url(#alefHandle)" strokeWidth="17" strokeLinecap="round"/>
-                <path d="M202 195 C228 229 265 270 288 310 C301 333 325 342 344 326 C365 308 355 278 331 268 C309 258 285 273 284 296" fill="none" stroke="#f3dfb8" strokeWidth="2" opacity=".75"/>
-              </g>
-              <circle cx="200" cy="199" r="13" fill="url(#alefHandle)" stroke="#f7e6c6" strokeWidth="2"/><circle cx="200" cy="199" r="4" fill="#3c3020"/>
-            </svg>
-            <div className="alef-scissor-caption">PRECISION IN EVERY MOVE</div>
+      <section className="alef-platform" aria-label="معرفی و رزرو الف باربر">
+        <header className="alef-platform-nav">
+          <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">A</span><span><b>الف باربر</b><small>ALEF GROOMING HOUSE</small></span></a>
+          <nav aria-label="ناوبری اصلی"><a href="#experience">تجربه الف</a><a href="#booking-start">خدمات و رزرو</a><a href="#booking-start">آرایشگران</a></nav>
+          <button type="button" className="alef-nav-cta" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth'})}>رزرو نوبت <ArrowUpLeft size={16}/></button>
+        </header>
+        <div className="alef-platform-hero" id="top">
+          <div className="alef-hero-copy">
+            <span className="alef-platform-kicker"><i/> THE NEW STANDARD OF GROOMING</span>
+            <h1>استایل خوب،<br/><em>اتفاقی نیست.</em></h1>
+            <p>تجربه‌ای دقیق، آرام و حرفه‌ای؛ از انتخاب آرایشگر تا لحظه‌ای که با استایل تازه از الف بیرون می‌روی.</p>
+            <div className="alef-hero-actions"><button type="button" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth'})}>همین حالا وقت بگیر <ArrowUpLeft size={18}/></button><a href="#experience"><span><Play size={13} fill="currentColor"/></span> با الف آشنا شو</a></div>
+            <div className="alef-proof-row"><div><b>01</b><span>انتخاب آزادانه<br/>آرایشگر</span></div><div><b>02</b><span>زمان‌بندی شفاف<br/>و دقیق</span></div><div><b>03</b><span>رزرو آنلاین<br/>در چند قدم</span></div></div>
           </div>
-          <div className="alef-scene-copy alef-scene-copy-right"><span className="alef-scene-index">02 / THE DETAIL</span><h2>حرکتِ دقیق،<br/><em>نتیجهٔ ماندگار.</em></h2><p>با هر اسکرول، فرم قیچی جان می‌گیرد؛ نمادی از هنر و ظرافت در الف.</p></div>
-          <div className="alef-scene-bottom"><span>SCROLL TO FEEL THE CRAFT</span><ArrowDown size={16}/><span className="alef-scene-progress"/></div>
+          <div className="alef-hero-art" id="experience">
+            <div className="alef-art-frame"><div className="alef-art-image"><div className="alef-art-light"/><div className="alef-art-silhouette"><div className="alef-head"/><div className="alef-neck"/><div className="alef-shoulder"/></div><div className="alef-art-vertical">CRAFT · CHARACTER · CONFIDENCE</div><div className="alef-art-stamp">A<span>✳</span></div></div></div>
+            <div className="alef-floating-note"><span className="alef-note-icon"><Scissors size={17}/></span><span><b>جزئیات، تفاوت را می‌سازند</b><small>THE ALEF EXPERIENCE</small></span></div>
+            <div className="alef-art-index">01 <i/> 03</div>
+          </div>
         </div>
-      </section>
-      <section className="alef-signature-end">
-        <span className="alef-story-kicker">YOUR STYLE. YOUR SIGNATURE.</span>
-        <h2>وقتشه <span>امضای خودت</span> رو بسازی.</h2>
-        <p>تجربهٔ متفاوتت در الف، فقط چند قدم فاصله دارد.</p>
-        <button type="button" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'})}>شروع رزرو نوبت <ArrowUpRight size={17}/></button>
+        <div className="alef-platform-strip"><span>AN EXPERIENCE, NOT JUST A HAIRCUT</span><b>هنرِ آراستگی، به سبک الف</b><span>EST. FOR YOUR STYLE</span></div>
       </section>
 
       {/* فرم اصلی رزرو */}
