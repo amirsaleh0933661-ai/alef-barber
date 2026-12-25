@@ -10,3 +10,52 @@ body {
   padding: 0;
   direction: rtl;
 }
+
+:root {
+  color-scheme: dark;
+  --alef-bg: #080d17;
+  --alef-panel: rgba(17, 26, 43, .78);
+  --alef-border: rgba(148, 163, 184, .16);
+  --alef-accent: #d6ad68;
+}
+
+html { scroll-behavior: smooth; background: var(--alef-bg); }
+body {
+  min-height: 100vh;
+  color: #eef2f8;
+  background:
+    radial-gradient(ellipse at 12% 0%, rgba(52, 89, 128, .18), transparent 38rem),
+    radial-gradient(ellipse at 92% 18%, rgba(181, 139, 73, .10), transparent 34rem),
+    var(--alef-bg);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection { color: #101827; background: rgba(214, 173, 104, .72); }
+:focus-visible { outline: 2px solid var(--alef-accent); outline-offset: 3px; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button { touch-action: manipulation; }
+input, select, textarea { color-scheme: dark; }
+
+/* Shared premium surface utilities for consistent panels across customer and staff views. */
+.alef-glass {
+  background: linear-gradient(145deg, rgba(22, 33, 52, .88), rgba(11, 18, 31, .88));
+  border: 1px solid var(--alef-border);
+  box-shadow: 0 18px 55px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .035);
+  backdrop-filter: blur(18px);
+}
+.alef-gold-text {
+  background: linear-gradient(110deg, #f3d9a5, #c99b52 55%, #f5e5c4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: rgba(8, 13, 23, .6); }
+::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, .28); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(214, 173, 104, .5); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

@@ -174,7 +174,6 @@ export default function OperatorPanel() {
   // ---------------------------------------------------------
 
   const [testOperatorId, setTestOperatorId] = useState('');
-  const [testDeveloperPassword, setTestDeveloperPassword] = useState('');
   const [testSending, setTestSending] = useState(false);
 
   const [testNotificationResult, setTestNotificationResult] = useState<{
@@ -212,8 +211,8 @@ export default function OperatorPanel() {
         setInstallPromptInput(data.salon_info.install_prompt_text || '');
         setArrivalRuleInput(data.salon_info.arrival_rule || '');
         setCancellationRuleInput(data.salon_info.cancellation_rule || '');
-        setTcartApiKeyInput(data.salon_info.tcart_api_key || '');
-        setBaleBotTokenInput(data.salon_info.bale_bot_token || '');
+        setTcartApiKeyInput('');
+        setBaleBotTokenInput('');
       }
 
       if (data.current_theme === 'light' || data.current_theme === 'dark') {
@@ -333,7 +332,6 @@ export default function OperatorPanel() {
     try { await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) }); } catch {}
     localStorage.removeItem('op_session');
     setOperator(null);
-    setTestDeveloperPassword('');
   };
 
   const handleSaveTcartApiKey = async (e: React.FormEvent) => {
@@ -381,11 +379,6 @@ export default function OperatorPanel() {
       return;
     }
 
-    if (!testDeveloperPassword.trim()) {
-      showToast('رمز عبور مدیر کل را وارد کنید.', 'error');
-      return;
-    }
-
     const selectedOperator = (db.operators || []).find(
       (item: any) => String(item.id) === String(testOperatorId)
     );
@@ -400,8 +393,8 @@ export default function OperatorPanel() {
       return;
     }
 
-    if (!db.salon_info?.bale_bot_token) {
-      showToast('توکن ربات بله در تنظیمات سالن ثبت نشده است.', 'error');
+    if (!db.salon_info?.has_bale_bot_token) {
+      showToast('توکن ربات بله در تنظیمات سالن یا Vercel تنظیم نشده است.', 'error');
       return;
     }
 
@@ -419,8 +412,6 @@ export default function OperatorPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'send_test_payment_notification',
-          developer_username: operator.username || 'admin',
-          developer_password: testDeveloperPassword.trim(),
           operator_id: Number(testOperatorId),
           test_request_id: requestId,
           date: todayDate
@@ -1446,7 +1437,7 @@ export default function OperatorPanel() {
 
                 <input
                   type="text"
-                  placeholder="sk_..."
+                  placeholder={db.salon_info?.has_tcart_api_key ? "کلید فعلی تنظیم شده؛ برای جایگزینی مقدار جدید وارد کنید" : "sk_..."}
                   value={tcartApiKeyInput}
                   onChange={(e) => setTcartApiKeyInput(e.target.value)}
                   className={`w-full ${c.input} border text-xs p-3 rounded-xl font-mono focus:outline-none`}
@@ -1460,7 +1451,7 @@ export default function OperatorPanel() {
 
                 <input
                   type="text"
-                  placeholder="توکن ربات بله"
+                  placeholder={db.salon_info?.has_bale_bot_token ? "توکن فعلی تنظیم شده؛ برای جایگزینی مقدار جدید وارد کنید" : "توکن ربات بله"}
                   value={baleBotTokenInput}
                   onChange={(e) => setBaleBotTokenInput(e.target.value)}
                   className={`w-full ${c.input} border text-xs p-3 rounded-xl font-mono focus:outline-none`}
@@ -1562,7 +1553,7 @@ export default function OperatorPanel() {
                   <div className="flex justify-between items-center text-xs">
                     <span className={c.muted}>توکن ربات بله:</span>
 
-                    {db.salon_info?.bale_bot_token ? (
+                    {db.salon_info?.has_bale_bot_token ? (
                       <span className="text-emerald-400">تنظیم شده</span>
                     ) : (
                       <span className="text-rose-400">تنظیم نشده</span>
@@ -1571,21 +1562,6 @@ export default function OperatorPanel() {
                 </div>
               );
             })()}
-
-            <div>
-              <label className={`text-xs font-bold ${c.muted} block mb-1.5`}>
-                رمز عبور مدیر کل برای تأیید عملیات:
-              </label>
-
-              <input
-                type="password"
-                value={testDeveloperPassword}
-                onChange={(e) => setTestDeveloperPassword(e.target.value)}
-                placeholder="رمز عبور مدیر کل"
-                autoComplete="current-password"
-                className={`w-full ${c.input} border text-xs p-3 rounded-xl font-mono focus:outline-none`}
-              />
-            </div>
 
             <button
               type="button"

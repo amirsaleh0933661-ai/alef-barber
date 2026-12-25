@@ -4,21 +4,27 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feature/bale-full-control-security]
+    branches: [main, feature/bale-full-control-security, 'fix/**']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm audit --audit-level=high
+      - run: npm run typecheck
       - run: npm run build
+      - name: Production API smoke tests
+        run: npm run test:smoke

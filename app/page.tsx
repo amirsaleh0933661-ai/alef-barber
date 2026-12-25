@@ -409,7 +409,7 @@ export default function BookingPage() {
   const barberMinAdvanceHours = Number(currentOp?.min_advance_hours) || 0;
   const barberMinAdvanceMins = barberMinAdvanceHours * 60;
 
-  const availableStartSlots: { time: string; available: boolean; tooClose?: boolean }[] = [];
+  const availableStartSlots: { time: string; available: boolean; tooClose?: boolean; tooLate?: boolean }[] = [];
   if (!isSelectedDateOff) {
     opIntervalsForDay.forEach((interval: any) => {
       const startM = timeToMins(interval.start_time);
@@ -427,6 +427,7 @@ export default function BookingPage() {
 
         if (availableStartSlots.some(s => s.time === timeStr)) continue;
 
+        const doesNotFitShift = candidateStart + totalDuration > endM;
         let hasConflict = false;
         for (const b of dayBookings) {
           const bStart = timeToMins(b.start_time);
@@ -439,8 +440,9 @@ export default function BookingPage() {
 
         availableStartSlots.push({
           time: timeStr,
-          available: !hasConflict && !isTooClose,
-          tooClose: isTooClose
+          available: !hasConflict && !isTooClose && !doesNotFitShift,
+          tooClose: isTooClose,
+          tooLate: doesNotFitShift
         });
       }
     });
@@ -451,8 +453,10 @@ export default function BookingPage() {
     if (selectedServices.includes(srvId)) {
       if (selectedServices.length === 1) return;
       setSelectedServices(selectedServices.filter(id => id !== srvId));
+      setSelectedStartTime('');
     } else {
       setSelectedServices([...selectedServices, srvId]);
+      setSelectedStartTime('');
     }
     setSelectedStartTime(null);
   };
@@ -1012,7 +1016,7 @@ export default function BookingPage() {
               <div className="space-y-4 text-center">
                 <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
                 <h3 className="text-sm font-black">نوبت با موفقیت لغو شد</h3>
-                <p className="text-xs text-slate-300">برای پیگیری وجه با آرایشگر تماس بگیرید: <br/><br/><span className="font-mono text-emerald-400">{cancelSuccessData.operator_phone}</span></p>
+                <p className="text-xs leading-7 text-slate-300">{cancelSuccessData.refund_status === 'PENDING_MANUAL_REVIEW' ? 'نوبت لغو شد؛ بازپرداخت وجه به‌صورت خودکار انجام نشده است. برای بررسی و پیگیری بازپرداخت با سالن تماس بگیرید.' : 'نوبت لغو شد.'}<br/><br/><span className="font-mono text-emerald-400">{cancelSuccessData.operator_phone}</span></p>
                 <button onClick={() => { setShowCancelModal(false); setCancelSuccessData(null); setCancelRefInput(''); }} className="w-full py-2.5 bg-slate-800 text-slate-200 hover:bg-slate-700 rounded-xl text-xs font-bold transition">بستن</button>
               </div>
             )}
@@ -1174,7 +1178,7 @@ export default function BookingPage() {
                   >
                     <span className="font-mono text-sm">{slot.time}</span>
                     <span className="text-[9px] mt-0.5 opacity-90">
-                      {slot.tooClose ? `کمتر از ${barberMinAdvanceHours} ساعت` : !slot.available ? 'رزرو شده' : 'قابل رزرو'}
+                      {slot.tooClose ? `کمتر از ${barberMinAdvanceHours} ساعت` : slot.tooLate ? 'مدت خدمت در شیفت جا نمی‌شود' : !slot.available ? 'رزرو شده' : 'قابل رزرو'}
                     </span>
                   </button>
                 );
