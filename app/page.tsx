@@ -6,7 +6,7 @@ import {
   AlertCircle, CheckCircle2, Scissors, Timer, Info, Share2, Copy, 
   X, Sun, Moon, Phone, MapPin, CreditCard, Lock, Image as ImageIcon, Ban,
   Download, ArrowLeft, Smartphone, Share, PlusSquare, Search, AlertTriangle, Trash2, RefreshCw,
-  Globe, MessageCircle, Navigation, ExternalLink, MapPinned,
+  Globe, MessageCircle, Navigation, ExternalLink, MapPinned, Zap, ArrowUpRight, ArrowDown, ArrowUpLeft, Play,
 } from 'lucide-react';
 
 function InstagramSvg({ className = "w-4 h-4" }: { className?: string }) {
@@ -129,6 +129,8 @@ function PaymentTimer({ expiresAt, onExpire }: { expiresAt?: string; onExpire: (
 }
 
 export default function BookingPage() {
+  const [hasEntered, setHasEntered] = useState(true);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [shamsiDays, setShamsiDays] = useState<any[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
@@ -409,7 +411,7 @@ export default function BookingPage() {
   const barberMinAdvanceHours = Number(currentOp?.min_advance_hours) || 0;
   const barberMinAdvanceMins = barberMinAdvanceHours * 60;
 
-  const availableStartSlots: { time: string; available: boolean; tooClose?: boolean }[] = [];
+  const availableStartSlots: { time: string; available: boolean; tooClose?: boolean; tooLate?: boolean }[] = [];
   if (!isSelectedDateOff) {
     opIntervalsForDay.forEach((interval: any) => {
       const startM = timeToMins(interval.start_time);
@@ -427,6 +429,7 @@ export default function BookingPage() {
 
         if (availableStartSlots.some(s => s.time === timeStr)) continue;
 
+        const doesNotFitShift = candidateStart + totalDuration > endM;
         let hasConflict = false;
         for (const b of dayBookings) {
           const bStart = timeToMins(b.start_time);
@@ -439,8 +442,9 @@ export default function BookingPage() {
 
         availableStartSlots.push({
           time: timeStr,
-          available: !hasConflict && !isTooClose,
-          tooClose: isTooClose
+          available: !hasConflict && !isTooClose && !doesNotFitShift,
+          tooClose: isTooClose,
+          tooLate: doesNotFitShift
         });
       }
     });
@@ -451,8 +455,10 @@ export default function BookingPage() {
     if (selectedServices.includes(srvId)) {
       if (selectedServices.length === 1) return;
       setSelectedServices(selectedServices.filter(id => id !== srvId));
+      setSelectedStartTime('');
     } else {
       setSelectedServices([...selectedServices, srvId]);
+      setSelectedStartTime('');
     }
     setSelectedStartTime(null);
   };
@@ -753,9 +759,18 @@ export default function BookingPage() {
 
   return (
     <main className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
+
       <style jsx global>{`
         .booking-page { isolation:isolate; }
         .booking-page .booking-shell { position:relative; overflow:hidden; border-color:rgba(245,190,70,.18); box-shadow:0 24px 90px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.06); }
+        .booking-page .alef-hero { position:relative; padding:1.15rem 1rem 1.4rem; border-radius:1.5rem; background:radial-gradient(ellipse at 50% 0%,rgba(214,173,104,.13),transparent 72%),linear-gradient(135deg,rgba(255,255,255,.025),transparent 65%); }
+        .booking-page .alef-hero h1 { letter-spacing:-.045em; text-wrap:balance; }
+        .booking-page .booking-shell > div:has(> label) { padding:1rem; border:1px solid rgba(148,163,184,.13); border-radius:1.35rem; background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012)); box-shadow:0 10px 28px rgba(0,0,0,.10); }
+        .booking-page.theme-light .booking-shell > div:has(> label) { background:linear-gradient(145deg,#fff,#f8f9fc); border-color:#e8ebf2; box-shadow:0 10px 28px rgba(31,41,65,.045); }
+        .booking-page .booking-shell input:not([type=checkbox]):not([type=radio]), .booking-page .booking-shell select, .booking-page .booking-shell textarea { border-radius: .9rem; min-height:2.7rem; }
+        .booking-page .booking-shell button:not(:disabled):hover { filter:brightness(1.08); }
+        .booking-page .booking-shell button:disabled { cursor:not-allowed; }
+        .booking-page .alef-hero button { backdrop-filter:blur(12px); }
         .booking-page .booking-shell:before { content:""; position:absolute; inset:0 0 auto; height:2px; background:linear-gradient(90deg,transparent,#f5c451,#ec4899,#8b5cf6,transparent); opacity:.85; pointer-events:none; }
         .booking-page .booking-shell > * { position:relative; }
         .booking-page .booking-shell [class~="text-[10px]"] { font-size:9px!important; }
@@ -1012,7 +1027,7 @@ export default function BookingPage() {
               <div className="space-y-4 text-center">
                 <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
                 <h3 className="text-sm font-black">نوبت با موفقیت لغو شد</h3>
-                <p className="text-xs text-slate-300">برای پیگیری وجه با آرایشگر تماس بگیرید: <br/><br/><span className="font-mono text-emerald-400">{cancelSuccessData.operator_phone}</span></p>
+                <p className="text-xs leading-7 text-slate-300">{cancelSuccessData.refund_status === 'PENDING_MANUAL_REVIEW' ? 'نوبت لغو شد؛ بازپرداخت وجه به‌صورت خودکار انجام نشده است. برای بررسی و پیگیری بازپرداخت با سالن تماس بگیرید.' : 'نوبت لغو شد.'}<br/><br/><span className="font-mono text-emerald-400">{cancelSuccessData.operator_phone}</span></p>
                 <button onClick={() => { setShowCancelModal(false); setCancelSuccessData(null); setCancelRefInput(''); }} className="w-full py-2.5 bg-slate-800 text-slate-200 hover:bg-slate-700 rounded-xl text-xs font-bold transition">بستن</button>
               </div>
             )}
@@ -1020,9 +1035,59 @@ export default function BookingPage() {
         </div>
       )}
 
+      <section id="top" className="alef-platform alef-simple-header" aria-label="الف باربر">
+        <header className="alef-platform-nav">
+          <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">الف</span><span><b>{salon.name || 'الف باربر'}</b><small>STUDIO · رزرو آنلاین</small></span></a>
+          <nav className="alef-desktop-links" aria-label="ناوبری اصلی">
+            <a href="#services">خدمات</a><a href="#team">آرایشگران</a><a href="#gallery">نمونه‌کارها</a><a href="#about">درباره ما</a>
+          </nav>
+          <div className="alef-header-actions">
+            <button type="button" className="alef-theme-toggle" onClick={toggleClientTheme} aria-label={isDark ? 'فعال‌کردن تم روشن' : 'فعال‌کردن تم تیره'}>
+              {isDark ? <Sun size={17}/> : <Moon size={17}/>}<span>{isDark ? 'روشن' : 'تیره'}</span>
+            </button>
+            <a className="alef-nav-cta" href="#booking-start">رزرو نوبت <ArrowUpLeft size={16}/></a>
+          </div>
+        </header>
+      </section>
+      <section className="alef-editorial-hero" aria-labelledby="alef-hero-title">
+        <div className="alef-hero-copy">
+          <span className="alef-eyebrow"><i/> تجربه‌ای دقیق، آرام و شخصی</span>
+          <h1 id="alef-hero-title">استایل شما،<br/><em>امضای شماست.</em></h1>
+          <p>{salon.tagline || 'در استودیوی الف، جزئیات با دقت انتخاب می‌شوند؛ از مشاوره تا آخرین لمس استایل.'}</p>
+          <div className="alef-hero-actions">
+            <a href="#booking-start" className="alef-primary-cta">انتخاب زمان و رزرو <ArrowUpLeft size={17}/></a>
+            <a href="#gallery" className="alef-text-link">دیدن نمونه‌کارها <ArrowLeft size={15}/></a>
+          </div>
+          <div className="alef-hero-meta"><span><b>{availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{(db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
+        </div>
+        <div className="alef-hero-visual">
+          <img src="https://images.unsplash.com/photo-1521590832167-7bcbfaa6381f?auto=format&fit=crop&w=1400&q=88" alt="فضای مدرن و آرام استودیوی آرایش و پیرایش" fetchPriority="high"/>
+          <div className="alef-image-caption"><span>THE ALEF EXPERIENCE</span><b>زیبایی در سادگیِ جزئیات</b></div>
+          <div className="alef-image-index">01 <i/> 03</div>
+        </div>
+      </section>
+      <div className="alef-trust-strip" aria-label="ویژگی‌های خدمات">
+        <span><b>01</b> انتخاب آزادانه خدمات</span><span><b>02</b> مشاهده زمان‌های خالی</span><span><b>03</b> تأیید و پیگیری آنلاین</span><span><b>04</b> یادآوری از طریق بله</span>
+      </div>
+
+      {showWelcome && (
+        <div className="alef-welcome-backdrop" role="dialog" aria-modal="true" aria-labelledby="alef-welcome-title">
+          <div className="alef-welcome-card">
+            <div className="alef-welcome-mark">الف</div>
+            <span className="alef-welcome-overline">ALEF BARBER STUDIO</span>
+            <h2 id="alef-welcome-title">خوش آمدید</h2>
+            <p>برای انتخاب آرایشگر، خدمات و زمان دلخواهتان، نوبت خود را به‌سادگی ثبت کنید.</p>
+            <button type="button" className="alef-welcome-primary" onClick={() => { setShowWelcome(false); setTimeout(() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>
+              شروع نوبت‌دهی <ArrowUpLeft size={17}/>
+            </button>
+            <button type="button" className="alef-welcome-secondary" onClick={() => setShowWelcome(false)}>فعلاً فقط مشاهده می‌کنم</button>
+          </div>
+        </div>
+      )}
+
       {/* فرم اصلی رزرو */}
-      <div className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
-        <div className={`space-y-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} pb-5`}>
+      <div id="booking-start" className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
+        <div className={`alef-hero space-y-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} pb-5`}>
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
               <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black bg-blue-500/10 text-blue-500 border border-blue-500/20">
@@ -1062,7 +1127,7 @@ export default function BookingPage() {
         </div>
 
         {/* انتخاب آرایشگر */}
-        <div className="space-y-2.5">
+        <div id="team" className="space-y-2.5 alef-section-block">
           <label className={`text-xs font-bold ${c.text} flex items-center gap-1.5`}><User className="w-4 h-4 text-blue-500" /> انتخاب آرایشگر:</label>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {availableBarbers.map((op: any) => {
@@ -1078,7 +1143,7 @@ export default function BookingPage() {
         </div>
 
         {/* بخش نمونه‌کارهای اختصاصی همان آرایشگر */}
-        <div className="space-y-2.5">
+        <div id="gallery" className="space-y-2.5 alef-section-block">
           <label className={`text-xs font-bold ${c.text} flex items-center gap-1.5`}>
             <ImageIcon className="w-4 h-4 text-purple-500" /> نمونه‌کارهای تخصصی {currentOp?.name}:
           </label>
@@ -1101,7 +1166,7 @@ export default function BookingPage() {
         </div>
 
         {/* خدمات */}
-        <div className={`${c.innerCard} border rounded-2xl p-4 sm:p-5 space-y-3`}>
+        <div id="services" className={`alef-services-panel ${c.innerCard} border rounded-2xl p-4 sm:p-5 space-y-3`}>
           <div className="flex justify-between items-center">
             <label className="text-xs font-bold flex items-center gap-1.5"><Scissors className="w-4 h-4 text-purple-500" /> خدمات اختصاصی:</label>
             <span className="text-[11px] bg-purple-500/15 text-purple-500 border border-purple-500/30 px-2.5 py-0.5 rounded-full font-bold">مجموع: {formatDuration(totalDuration)}</span>
@@ -1174,7 +1239,7 @@ export default function BookingPage() {
                   >
                     <span className="font-mono text-sm">{slot.time}</span>
                     <span className="text-[9px] mt-0.5 opacity-90">
-                      {slot.tooClose ? `کمتر از ${barberMinAdvanceHours} ساعت` : !slot.available ? 'رزرو شده' : 'قابل رزرو'}
+                      {slot.tooClose ? `کمتر از ${barberMinAdvanceHours} ساعت` : slot.tooLate ? 'مدت خدمت در شیفت جا نمی‌شود' : !slot.available ? 'رزرو شده' : 'قابل رزرو'}
                     </span>
                   </button>
                 );
@@ -1256,6 +1321,20 @@ export default function BookingPage() {
           </form>
         )}
 
+        <section id="about" className="alef-about-panel">
+          <div><span className="alef-eyebrow"><i/> THE ALEF STANDARD</span><h2>وقت شما ارزشمند است.<br/><em>رزرو هم باید همین‌قدر ساده باشد.</em></h2></div>
+          <p>خدمات و زمان‌های در دسترس را شفاف ببینید، چند خدمت را با هم انتخاب کنید و بدون تماس تلفنی درخواست نوبت خود را ثبت کنید. وضعیت پرداخت و تأیید نهایی نیز در همین صفحه قابل پیگیری است.</p>
+        </section>
+        <section className="alef-membership-strip">
+          <div><span>THE LITTLE DETAILS MATTER</span><h2>یک قرار برای رسیدگی به خودتان.</h2><p>با انتخاب زمان مناسب، باقی روز را با خیال راحت برنامه‌ریزی کنید.</p></div>
+          <a href="#booking-start">رزرو تجربه الف <ArrowUpLeft size={17}/></a>
+        </section>
+        <section id="reviews" className="alef-review-note">
+          <span className="alef-eyebrow"><i/> A BETTER BOOKING EXPERIENCE</span>
+          <h2>از انتخاب تا تأیید،<br/><em>همه‌چیز روشن و قابل پیگیری.</em></h2>
+          <div className="alef-review-points"><span><CheckCircle2/> زمان‌های واقعی ثبت‌شده توسط سالن</span><span><CheckCircle2/> محاسبه شفاف هزینه و مدت خدمات</span><span><CheckCircle2/> رسید و کد پیگیری پس از تأیید پرداخت</span></div>
+        </section>
+
         {/* بخش ارتباطی جمع‌وجور؛ کارت‌ها در هر دو تم کنتراست مستقل و ثابت دارند */}
         <section className={`pt-6 sm:pt-7 mt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} space-y-4`}>
           <div className="text-center space-y-1.5">
@@ -1311,6 +1390,10 @@ export default function BookingPage() {
             طراحی و توسعه: امیرمحمد صالحی · <a href="tel:09336616658" dir="ltr" className="hover:text-amber-500 transition-colors">09336616658</a>
           </div>
         </section>
+      </div>
+      <div className="alef-mobile-booking-bar">
+        <div><small>زمان مناسب خود را انتخاب کنید</small><b>رزرو آنلاین الف</b></div>
+        <a href="#booking-start">شروع رزرو <ArrowUpLeft size={16}/></a>
       </div>
 
     </main>

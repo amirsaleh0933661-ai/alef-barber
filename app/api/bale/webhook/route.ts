@@ -16,6 +16,8 @@ const dbPath = path.join(process.cwd(), 'data.json');
 const redisUrl = process.env.STORAGE_URL || process.env.REDIS_URL || process.env.KV_URL;
 let redisClient: Redis | null = null;
 const localSessions = new Map<string, any>();
+const localWebhookLocks = new Set<string>();
+const localWebhookDone = new Set<string>();
 let localReservationBusy = false;
 type Obj = Record<string, any>;
 type Role = 'owner' | 'barber' | 'customer';
@@ -30,6 +32,7 @@ async function getDb(): Promise<Obj> {
     try { if (r.status === 'wait') await r.connect(); const raw = await r.get(DB_KEY); if (raw) return normalizeDbVersion(JSON.parse(raw)); }
     catch (e) { console.error('Bale DB read failed', e); throw new Error('اتصال به پایگاه داده برقرار نشد؛ عملیات متوقف شد تا اطلاعات اشتباه ذخیره نشود.'); }
   }
+  if (!r && process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
   if (fs.existsSync(dbPath)) return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
   return normalizeDbVersion({ bookings: [], operators: [], services: [], portfolios: [], intervals: [], off_days: [], discounts: [], salon_info: {} });
 }
@@ -39,6 +42,7 @@ async function saveDb(db: Obj) {
     try { if (r.status === 'wait') await r.connect(); await saveVersionedDb(r, DB_KEY, db); return; }
     catch (e) { console.error('Bale DB write failed', e); throw new Error(e instanceof Error ? e.message : 'ذخیره در پایگاه داده انجام نشد.'); }
   }
+  if (process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
   db._version = Number(db._version || 0) + 1;
   fs.writeFileSync(dbPath, JSON.stringify(db, null, 2), 'utf8');
 }
@@ -70,6 +74,29 @@ async function setSession(id: string, value: Obj) {
 }
 async function clearSession(id: string) {
   const r = redis(); if (r) await r.del(`alef_bale_session:${id}`); else localSessions.delete(id);
+}
+async function claimWebhookUpdate(updateId: string) {
+  const r = redis();
+  const suffix = updateId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80);
+  const doneKey = 'alef_bale_update_done:' + suffix;
+  const lockKey = 'alef_bale_update_lock:' + suffix;
+  const nonce = randomBytes(16).toString('hex');
+  if (r) {
+    if (r.status === 'wait') await r.connect();
+    if (await r.exists(doneKey)) return { status: 'done' as const };
+    if (await r.set(lockKey, nonce, 'PX', 120000, 'NX') !== 'OK') return { status: 'busy' as const };
+    const release = async () => {
+      try { await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, lockKey, nonce); }
+      catch (error) { console.error('Bale update lock release failed:', error); }
+    };
+    return { status: 'claimed' as const, release, complete: async () => { await r.set(doneKey, '1', 'EX', 86400); await release(); } };
+  }
+  if (process.env.NODE_ENV === 'production') throw new Error('Redis is required for reliable Bale webhook deduplication.');
+  if (localWebhookDone.has(suffix)) return { status: 'done' as const };
+  if (localWebhookLocks.has(suffix)) return { status: 'busy' as const };
+  localWebhookLocks.add(suffix);
+  const release = async () => { localWebhookLocks.delete(suffix); };
+  return { status: 'claimed' as const, release, complete: async () => { localWebhookDone.add(suffix); if (localWebhookDone.size > 2000) localWebhookDone.clear(); await release(); } };
 }
 function tokenFor(db: Obj) { return String(process.env.BALE_BOT_TOKEN || db?.salon_info?.bale_bot_token || '').trim(); }
 async function bale(token: string, method: string, payload: any) {
@@ -286,14 +313,14 @@ function manageKeyboard(role:Role) {
   [{text:'📋 برنامه کاری من',callback_data:'mg:mine'},{text:'🏠 منوی اصلی',callback_data:'menu'}]
  ]};
 }
-async function manageAction(token:string,chat:string,db:Obj,role:Role,op:Obj|undefined,data:string) {
+async function manageAction(token:string,chat:string,sender:string,db:Obj,role:Role,op:Obj|undefined,data:string) {
  const p=data.split(':'); const task=p[1]||''; const own=Number(op?.id);
  if(task==='home')return send(token,chat,'💈 مدیریت مستقل در بله\nتمام کارها را از همین‌جا با دکمه انجام بده؛ نیازی به سایت یا دستور متنی نیست.',manageKeyboard(role));
  if(task==='bookings'&&role==='owner'){const a=(db.bookings||[]).filter((x:Obj)=>!x.is_test).slice().sort((x:Obj,y:Obj)=>String(y.created_at||'').localeCompare(String(x.created_at||''))).slice(0,20);return send(token,chat,a.length?'برای دیدن جزئیات نوبت انتخاب کن:':'نوبتی ثبت نشده.',{inline_keyboard:[...a.map((x:Obj)=>[{text:String(x.customer_name||'مشتری')+' | '+String(x.date||'')+' '+String(x.start_time||'')+' | '+(paid(x)?'پرداخت‌شده':'در انتظار پرداخت'),callback_data:'mg:booking:'+x.id}]),[{text:'↩️ بازگشت',callback_data:'mg:home'}]]});}
  if(task==='booking'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');return send(token,chat,bookingText(b,db),{inline_keyboard:[[...(paid(b)?[]:[{text:'✅ تأیید پرداخت',callback_data:'mg:bookpaid:'+b.id}]),{text:'❌ لغو نوبت',callback_data:'mg:bookcancel:'+b.id}],[{text:'↩️ فهرست نوبت‌ها',callback_data:'mg:bookings'}]]});}
- if(task==='bookpaid'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');if(paid(b))return send(token,chat,'این نوبت قبلاً پرداخت‌شده است.');b.payment_status='PAID';b.paid_at=new Date().toISOString();if(b.discount_applied){const d=(db.discounts||[]).find((x:Obj)=>String(x.code).toUpperCase()===String(b.discount_applied).toUpperCase());if(d)d.usage_count=Number(d.usage_count||0)+1;}const barber=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(b.operator_id));if(barber?.bale_chat_id){try{await send(token,String(barber.bale_chat_id),'🔔 پرداخت نوبت تأیید شد\\nمشتری: '+b.customer_name+'\\nتاریخ: '+b.date+' | ساعت: '+b.start_time+'\\nمبلغ: '+toman(b.amount));}catch{}}await saveDb(db);return send(token,chat,'✅ پرداخت نوبت تأیید شد.',manageKeyboard(role));}
+ if(task==='bookpaid'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');if(paid(b))return send(token,chat,'این نوبت قبلاً پرداخت‌شده است.');const verifiedAt=new Date().toISOString();b.payment_status='PAID';b.status='CONFIRMED';b.paid_at=verifiedAt;b.payment_verification_method='manual_owner';b.payment_verified_by=sender;b.payment_verified_at=verifiedAt;b.payment_audit=Array.isArray(b.payment_audit)?b.payment_audit:[];b.payment_audit.push({action:'manual_payment_confirmed',by:sender,at:verifiedAt,source:'bale_owner'});if(b.discount_applied){const d=(db.discounts||[]).find((x:Obj)=>String(x.code).toUpperCase()===String(b.discount_applied).toUpperCase());if(d)d.usage_count=Number(d.usage_count||0)+1;}await saveDb(db);const barber=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(b.operator_id));if(barber?.bale_chat_id){try{await send(token,String(barber.bale_chat_id),'🔔 پرداخت نوبت به‌صورت دستی توسط مدیر تأیید شد.\\nمشتری: '+b.customer_name+'\\nتاریخ: '+b.date+' | ساعت: '+b.start_time+'\\nمبلغ: '+toman(b.amount));}catch(error){console.error('Manual payment barber notification failed:',error);}}return send(token,chat,'✅ پرداخت به‌صورت دستی ثبت شد. کد رهگیری بانکی باید با رسید واقعی تطبیق داده شود.',manageKeyboard(role));}
  if(task==='bookcancel'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');return send(token,chat,'از لغو نوبت '+String(b.customer_name||'مشتری')+' در تاریخ '+String(b.date||'')+' مطمئنی؟',{inline_keyboard:[[{text:'بله، لغو شود',callback_data:'mg:bookcancelok:'+b.id},{text:'انصراف',callback_data:'mg:booking:'+b.id}]]});}
- if(task==='bookcancelok'&&role==='owner'){const idx=(db.bookings||[]).findIndex((x:Obj)=>String(x.id)===p[2]);if(idx<0)return send(token,chat,'نوبت پیدا نشد.');const b=db.bookings[idx];db.bookings.splice(idx,1);await saveDb(db);const barber=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(b.operator_id));if(barber?.bale_chat_id){try{await send(token,String(barber.bale_chat_id),'❌ نوبت مشتری '+String(b.customer_name||'')+' در تاریخ '+String(b.date||'')+' لغو شد.');}catch{}}return send(token,chat,'✅ نوبت لغو شد؛ سوابق پرداخت درگاه را جداگانه بررسی کن.',manageKeyboard(role));}
+ if(task==='bookcancelok'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');if(['CANCELLED','CANCELED'].includes(String(b.status||'').toUpperCase()))return send(token,chat,'این نوبت قبلاً لغو شده است.',manageKeyboard(role));const cancelledAt=new Date().toISOString();b.status='CANCELLED';b.cancelled_at=cancelledAt;b.cancelled_by='owner_bale';b.refund_status=paid(b)?'PENDING_MANUAL_REVIEW':'NOT_APPLICABLE';b.cancellation_audit=Array.isArray(b.cancellation_audit)?b.cancellation_audit:[];b.cancellation_audit.push({action:'booking_cancelled',by:sender,at:cancelledAt,source:'bale_owner'});await saveDb(db);const barber=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(b.operator_id));if(barber?.bale_chat_id){try{await send(token,String(barber.bale_chat_id),'❌ نوبت مشتری '+String(b.customer_name||'')+' لغو شد.');}catch(error){console.error('Booking cancellation barber notification failed:',error);}}const refundNote=paid(b)?' مبلغ پرداخت‌شده به‌صورت خودکار برگشت داده نشده و نیازمند بررسی و ثبت بازپرداخت جداگانه است.':' نیازی به بازپرداخت ثبت نشده است.';return send(token,chat,'✅ نوبت لغو شد؛ سابقه آن حفظ شد.'+refundNote,manageKeyboard(role));}
  if(task==='staff'&&role==='owner'){const a=barberList(db);return send(token,chat,a.length?'👥 برای مدیریت هر آرایشگر، نامش را انتخاب کن:':'آرایشگری ثبت نشده.',{inline_keyboard:[...a.map((x:Obj)=>[{text:String(x.name),callback_data:'mg:staffitem:'+x.id}]),[{text:'↩️ بازگشت',callback_data:'mg:home'}]]});}
  if(task==='staffitem'&&role==='owner'){const x=(db.operators||[]).find((v:Obj)=>Number(v.id)===Number(p[2]));if(!x)return send(token,chat,'آرایشگر پیدا نشد.');await setSession(chat,{staff_id:Number(x.id)});return send(token,chat,'مدیریت '+x.name,{inline_keyboard:[[{text:'✏️ ویرایش مشخصات',callback_data:'mg:staffedit'},{text:'🔗 اتصال حساب بله',callback_data:'mg:staffchat'}],[{text:'🗑 حذف آرایشگر',callback_data:'mg:staffdel'}],[{text:'↩️ بازگشت',callback_data:'mg:staff'}]]});}
  if(task==='staffedit'&&role==='owner'){const ss=await getSession(chat);const x=(db.operators||[]).find((v:Obj)=>Number(v.id)===Number(ss.staff_id));if(!x)return send(token,chat,'آرایشگر پیدا نشد.');await setSession(chat,{mg:'staff_edit_name',staff_id:x.id});return send(token,chat,'نام جدید آرایشگر را وارد کن:');}
@@ -339,7 +366,7 @@ async function manageStart(token:string,chat:string,db:Obj,role:Role,op:Obj|unde
 
 async function action(token: string, chat: string, sender: string, db: Obj, role: Role, op: Obj | undefined, data: string) {
   if(data==='mg:myid'&&role==='barber')return send(token,chat,'🔗 شناسه اتصال حساب بله شما:\n'+sender+'\n\nاین شناسه را برای مدیر سالن بفرست تا حساب شما به پنل متصل شود.',keyboard(role));
-  if(data.startsWith('mg:')){if(role!=='owner'&&role!=='barber')return send(token,chat,'دسترسی مجاز نیست.');return manageAction(token,chat,db,role,op,data);}
+  if(data.startsWith('mg:')){if(role!=='owner'&&role!=='barber')return send(token,chat,'دسترسی مجاز نیست.');return manageAction(token,chat,sender,db,role,op,data);}
   const ownId = Number(op?.id); const isOwner = role === 'owner';
   if (data === 'menu') return send(token, chat, menuText(role, op), keyboard(role));
   if (data === 'help') return send(token, chat, role === 'owner' ? '👑 مدیریت سالن، پرسنل، خدمات، شیفت‌ها، تخفیف‌ها و نوبت‌ها از داخل همین ربات انجام می‌شود. از دکمه «مدیریت مستقل در بله» استفاده کن.' : role === 'barber' ? '💈 خدمات، شیفت‌ها، تعطیلات، تخفیف، نمونه‌کار و اطلاعات حساب را از منوی «مدیریت مستقل در بله» انجام بده. نیازی به سایت یا دستور متنی نیست.' : 'برای رزرو نوبت، پیگیری، مشاهده خدمات و آرایشگران از دکمه‌های همین ربات استفاده کن.');
@@ -482,7 +509,22 @@ async function processText(token: string, chat: string, sender: string, text: st
   if (text.startsWith('/delwork ') && owner) { const id = text.slice(9).trim(); const before = (db.portfolios || []).length; db.portfolios = (db.portfolios || []).filter((x: Obj) => String(x.id) !== id); await saveDb(db); return send(token, chat, before === db.portfolios.length ? 'نمونه‌کار پیدا نشد.' : '✅ نمونه‌کار حذف شد.'); }
   if (text.startsWith('/setprofile ') && owner) { const a = text.slice(12).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); if (!target || a.length < 3) return send(token, chat, 'فرمت: /setprofile username|تلفن|اینستاگرام'); target.phone = a[1]; target.instagram = a[2]; await saveDb(db); return send(token, chat, '✅ پروفایل ویرایش شد.'); }
   if (text.startsWith('/setadvance ') && owner) { const a = text.slice(12).split('|').map(x => x.trim()); const target = managedOperator(a[0] || ''); const hours = Number(a[1]); if (!target || a.length !== 2 || !Number.isInteger(hours) || hours < 0 || hours > 168) return send(token, chat, 'فرمت: /setadvance username|ساعت (۰ تا ۱۶۸)'); target.min_advance_hours = hours; await saveDb(db); return send(token, chat, '✅ حداقل زمان رزرو به‌روزرسانی شد.'); }
-  if (text.startsWith('/cancelbooking ') && owner) { const code = text.slice(15).trim().toUpperCase(); const idx = (db.bookings || []).findIndex((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (idx < 0) return send(token, chat, 'نوبت پیدا نشد.'); const b = db.bookings[idx]; db.bookings.splice(idx, 1); await saveDb(db); return send(token, chat, `✅ نوبت ${b.ref_id || b.id} حذف شد. سوابق مالی درگاه را جداگانه بررسی کنید.`); }
+  if (text.startsWith('/cancelbooking ') && owner) {
+    const code = text.slice(15).trim().toUpperCase();
+    const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code));
+    if (!b) return send(token, chat, 'نوبت پیدا نشد.');
+    if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return send(token, chat, 'این نوبت قبلاً لغو شده است؛ سوابق آن حفظ شده‌اند.');
+    const cancelledAt = new Date().toISOString();
+    b.status = 'CANCELLED'; b.cancelled_at = cancelledAt; b.cancelled_by = 'owner_bale_command';
+    b.refund_status = paid(b) ? 'PENDING_MANUAL_REVIEW' : 'NOT_APPLICABLE';
+    b.cancellation_audit = Array.isArray(b.cancellation_audit) ? b.cancellation_audit : [];
+    b.cancellation_audit.push({ action: 'booking_cancelled', by: sender, at: cancelledAt, source: 'bale_owner_command' });
+    await saveDb(db);
+    const barber = (db.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id));
+    if (barber?.bale_chat_id) { try { await send(token, String(barber.bale_chat_id), '❌ نوبت ' + String(b.customer_name || 'مشتری') + ' لغو شد. کد: ' + String(b.ref_id || b.id)); } catch (error) { console.error('Bale command cancellation notification failed:', error); } }
+    const refundNote = paid(b) ? ' مبلغ پرداخت‌شده خودکار برگشت داده نشده و باید جداگانه بررسی و ثبت شود.' : ' برای این نوبت پرداختی ثبت نشده است.';
+    return send(token, chat, '✅ نوبت لغو شد و سابقه آن حفظ شد.' + refundNote);
+  }
   if (text.startsWith('/confirm ') && owner) { const a = text.slice(9).split('|').map(x => x.trim()); if (a.length !== 2 || a[1].length < 3) return send(token, chat, 'فرمت: /confirm شناسه‌نوبت|کدپرداخت'); const b = (db.bookings || []).find((x: Obj) => String(x.id) === a[0] || String(x.ref_id) === a[0]); if (!b) return send(token, chat, 'نوبت پیدا نشد.'); if (paid(b)) return send(token, chat, 'این نوبت قبلاً پرداخت‌شده ثبت شده است.'); b.payment_status = 'PAID'; b.paid_at = new Date().toISOString(); b.ref_id = a[1]; if (b.discount_applied) { const d = (db.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === String(b.discount_applied).toUpperCase()); if (d) d.usage_count = Number(d.usage_count || 0) + 1; } const target = (db.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id)); if (target?.bale_chat_id) await send(token, String(target.bale_chat_id), `🔔 پرداخت نوبت به‌صورت دستی توسط مدیر تأیید شد.\nمشتری: ${b.customer_name}\nتاریخ: ${b.date} | ساعت: ${b.start_time}\nمبلغ: ${toman(b.amount)}\nکد: ${b.ref_id}`); b.notification_status = target?.bale_chat_id ? 'sent' : 'failed'; b.bale_notified_at = target?.bale_chat_id ? new Date().toISOString() : null; await saveDb(db); return send(token, chat, '✅ پرداخت دستی تأیید و اطلاعات ذخیره شد.'); }
   if (text.startsWith('/theme ') && owner) { const theme = text.slice(7).trim(); if (!['light', 'dark'].includes(theme)) return send(token, chat, 'فرمت: /theme light یا /theme dark'); db.current_theme = theme; await saveDb(db); return send(token, chat, '✅ پوسته سایت تغییر کرد.'); }
   if (text.startsWith('/sendtest ') && owner) { const target = managedOperator(text.slice(10).trim()); if (!target?.bale_chat_id) return send(token, chat, 'آرایشگر پیدا نشد یا شناسه بله او متصل نیست.'); await send(token, String(target.bale_chat_id), `🧪 پیام آزمایشی از مدیر کل الف باربر\nحساب: ${target.name}\nاتصال ربات و اعلان‌ها فعال است.`); return send(token, chat, 'درخواست ارسال پیام آزمایشی ثبت شد.'); }
@@ -526,7 +568,29 @@ async function processText(token: string, chat: string, sender: string, text: st
   if (text === '/book' || text === '/reserve') return showBarberMenu(token, chat, db);
   if (text === '/mybookings') { const rows = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender); return send(token, chat, rows.length ? rows.map((b: Obj) => bookingText(b, db)).join('\n\n') : 'نوبتی به حساب بله شما متصل نیست. کد پیگیری را با /status ارسال کن.'); }
   if (text.startsWith('/status ')) { const code = text.slice(8).trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.'); if (barber && Number(b.operator_id) !== ownId) return send(token, chat, '⛔ اجازه مشاهده این نوبت را ندارید.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
-  if (text.startsWith('/cancel ')) { const code = text.slice(8).trim().toUpperCase(); const idx = (db.bookings || []).findIndex((b: Obj) => [b.id, b.ref_id].some(v => String(v || '').toUpperCase() === code)); if (idx < 0) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); const b = db.bookings[idx]; if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.'); if (barber && Number(b.operator_id) !== ownId) return send(token, chat, '⛔ اجازه لغو نوبت آرایشگر دیگر را ندارید.'); db.bookings.splice(idx, 1); await saveDb(db); return send(token, chat, '✅ نوبت لغو شد و از برنامه خارج شد.'); }
+  if (text.startsWith('/cancel ')) {
+    const code = text.slice(8).trim().toUpperCase();
+    const b = (db.bookings || []).find((item: Obj) => [item.id, item.ref_id].some(v => String(v || '').toUpperCase() === code));
+    if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.');
+    if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.');
+    if (barber && Number(b.operator_id) !== ownId) return send(token, chat, '⛔ اجازه لغو نوبت آرایشگر دیگر را ندارید.');
+    if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return send(token, chat, 'این نوبت قبلاً لغو شده است؛ سوابق آن حفظ شده‌اند.');
+    const cancelledAt = new Date().toISOString();
+    b.status = 'CANCELLED';
+    b.cancelled_at = cancelledAt;
+    b.cancelled_by = role === 'customer' ? 'customer_bale' : barber ? 'barber_bale' : 'owner_bale_command';
+    b.refund_status = paid(b) ? 'PENDING_MANUAL_REVIEW' : 'NOT_APPLICABLE';
+    b.cancellation_audit = Array.isArray(b.cancellation_audit) ? b.cancellation_audit : [];
+    b.cancellation_audit.push({ action: 'booking_cancelled', by: sender, at: cancelledAt, source: 'bale_command', role });
+    await saveDb(db);
+    const barberAccount = (db.operators || []).find((item: Obj) => Number(item.id) === Number(b.operator_id));
+    if (role === 'customer' && barberAccount?.bale_chat_id) {
+      try { await send(token, String(barberAccount.bale_chat_id), '❌ مشتری نوبت را لغو کرد. تاریخ: ' + b.date + ' | ساعت: ' + b.start_time + ' | کد: ' + String(b.ref_id || b.id)); }
+      catch (error) { console.error('Bale customer cancellation notification failed:', error); }
+    }
+    const refundNote = paid(b) ? ' بازپرداخت وجه به‌صورت خودکار انجام نشده و باید جداگانه بررسی شود.' : ' پرداختی برای این نوبت ثبت نشده است.';
+    return send(token, chat, '✅ نوبت لغو شد و سوابق آن حفظ شد.' + refundNote);
+  }
   if (session.step === 'track' && !text.startsWith('/')) { await clearSession(chat); const code = text.trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (String(b.customer_chat_id || '') !== sender) return send(token, chat, 'این نوبت به حساب بله شما متصل نیست. برای نوبت‌های سایت، از صفحه پیگیری سایت استفاده کن.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
   if (session.step === 'discount' && !text.startsWith('/')) { const code = text.trim().toUpperCase(); const d = (db.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === code && x.active !== false && (!x.operator_id || Number(x.operator_id) === Number(session.operator_id))); if (!d) return send(token, chat, 'کد تخفیف معتبر نیست یا برای این آرایشگر قابل استفاده نیست. کد را دوباره بفرست یا «بدون تخفیف» را انتخاب کن.'); const raw = d.type === 'fixed' ? Number(d.value) : Math.round(Number(session.subtotal) * Number(d.value) / 100); session.discount_code = d.code; session.amount = Math.max(0, Number(session.subtotal) - Math.min(Number(session.subtotal), raw)); session.step = 'date'; await setSession(chat, session); return send(token, chat, `✅ تخفیف اعمال شد: ${d.code}\nمبلغ نهایی: ${toman(session.amount)}\n\nتاریخ را انتخاب کن:`, { inline_keyboard: shamsiDays().map(x => [{ text: x.label, callback_data: `book:date:${x.date}` }]) }); }
   if (session.step === 'contact_or_name' && !text.startsWith('/') && text !== '✍️ ورود دستی اطلاعات') { if (text.length < 3 || text.length > 100) return send(token, chat, 'نام باید بین ۳ تا ۱۰۰ نویسه باشد.'); session.customer_name = text; session.step = 'phone'; await setSession(chat, session); return send(token, chat, 'شماره موبایل را با فرمت 09xxxxxxxxx ارسال کن:', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره و نام', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true }); }
@@ -574,21 +638,23 @@ async function processText(token: string, chat: string, sender: string, text: st
   if (text.startsWith('/delbarber ') && owner) { const username = text.slice(11).trim().toLowerCase(); const target = (db.operators || []).find((x: Obj) => String(x.username || '').toLowerCase() === username && !['developer', 'owner'].includes(String(x.role))); if (!target) return send(token, chat, 'آرایشگر پیدا نشد یا قابل حذف نیست.'); db.operators = db.operators.filter((x: Obj) => Number(x.id) !== Number(target.id)); db.services = (db.services || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.intervals = (db.intervals || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.off_days = (db.off_days || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.portfolios = (db.portfolios || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); db.discounts = (db.discounts || []).filter((x: Obj) => Number(x.operator_id) !== Number(target.id)); await saveDb(db); return send(token, chat, `آرایشگر ${target.name} حذف شد. نوبت‌های تاریخی او برای حفظ سوابق باقی ماندند.`); }
   if (text.startsWith('/setrole ') && owner) { const [, username, next] = text.split(/\s+/); const target = (db.operators || []).find((x: Obj) => String(x.username || '').toLowerCase() === String(username || '').toLowerCase()); if (!target || ['developer', 'owner'].includes(String(target.role))) return send(token, chat, 'حساب پیدا نشد یا نقش مدیر کل قابل تغییر نیست.'); if (!['barber', 'operator'].includes(next)) return send(token, chat, 'فرمت: /setrole username barber یا operator'); target.role = next; await saveDb(db); return send(token, chat, `نقش ${target.name} روی ${next === 'operator' ? 'اپراتور' : 'آرایشگر'} تنظیم شد.`); }
   if (text.startsWith('/setinfo ') && owner) { const a = text.slice(9).split('|'); if (a.length < 2) return send(token, chat, 'فرمت: /setinfo phone|مقدار یا address|مقدار یا instagram|مقدار یا map_url|name|welcome_text|welcome_title|arrival_rule|cancellation_rule|install_prompt_text'); const key = a[0].trim(); const allowed = ['name', 'phone', 'address', 'instagram', 'map_url', 'welcome_text', 'welcome_title', 'arrival_rule', 'cancellation_rule', 'install_prompt_text']; if (!allowed.includes(key)) return send(token, chat, 'این فیلد از طریق ربات قابل ویرایش نیست.'); db.salon_info = db.salon_info || {}; db.salon_info[key] = a.slice(1).join('|').trim(); await saveDb(db); return send(token, chat, '✅ اطلاعات سالن ذخیره شد.'); }
-  if (text === '/resetbookings CONFIRM' && owner) { db.bookings = []; await saveDb(db); return send(token, chat, '⚠️ تمام نوبت‌ها حذف شدند. این عملیات قابل بازگشت نیست.'); }
+  if (text === '/resetbookings CONFIRM' && owner) {
+    return send(token, chat, 'برای حفظ سوابق مالی و پیگیری‌ها، پاک‌کردن دسته‌جمعی نوبت‌ها از طریق ربات غیرفعال است. برای مدیریت، هر نوبت را جداگانه لغو کن؛ سوابق حذف نمی‌شوند.');
+  }
   if (text === '/help') return action(token, chat, sender, db, role, op, 'help');
   if (text === '/myservices' && barber) return action(token, chat, sender, db, role, op, 'barber:services');
   return send(token, chat, role === 'barber' || role === 'owner' ? 'از دکمه‌های منو استفاده کن؛ مدیریت کامل از داخل همین ربات انجام می‌شود.' : 'این گزینه را از دکمه‌های منو انتخاب کن.', keyboard(role));
 }
 
 export async function GET() { return NextResponse.json({ ok: true, service: 'alef-barber-bale-webhook' }); }
-export async function POST(request: Request) {
+async function processWebhook(request: Request) {
   try {
     const expected = String(process.env.BALE_WEBHOOK_SECRET || '').trim();
     if (!expected) return NextResponse.json({ ok: false, error: 'Webhook secret is not configured.' }, { status: 503 });
     const supplied = request.headers.get('x-bot-api-secret-token') || '';
     if (supplied !== expected) return NextResponse.json({ ok: false }, { status: 401 });
     const update: any = await request.json(); const db = await getDb(); const token = tokenFor(db);
-    if (!token) return NextResponse.json({ ok: true, ignored: 'bot token missing' });
+    if (!token) return NextResponse.json({ ok: false, error: 'Bot token is not configured.' }, { status: 503 });
     const message = update.message || update.edited_message; const callback = update.callback_query;
     const chatIdRaw = message?.chat?.id ?? callback?.message?.chat?.id; const senderRaw = message?.from?.id ?? callback?.from?.id;
     if (chatIdRaw === undefined || senderRaw === undefined) return NextResponse.json({ ok: true });
@@ -634,7 +700,8 @@ export async function POST(request: Request) {
         }
         await saveDb(db);
         const messageText = paidMatches.length ? '✅ شماره تماس با موفقیت متصل شد و رسید نوبت پرداخت‌شده برایت ارسال شد. از این پس رسیدها و یادآوری‌های نوبت را همین‌جا دریافت می‌کنی.' : matched.length ? '✅ شماره تماس متصل شد. نوبت‌های در انتظار پرداخت هم به این حساب وصل شدند؛ پس از تأیید پرداخت، رسید به‌صورت خودکار همین‌جا ارسال می‌شود.' : '✅ شماره تماس ثبت و به حساب بله متصل شد. از این پس اگر در سایت با همین شماره نوبت رزرو کنی، رسید و یادآوری‌ها به همین گفت‌وگو ارسال می‌شود.';
-        return send(token, chat, messageText, keyboard('customer'));
+        await send(token, chat, messageText, keyboard('customer'));
+        return NextResponse.json({ ok: true });
       }
       const sharedName = [contact.first_name, contact.last_name].filter(Boolean).join(' ').trim();
       if (sharedName.length >= 3) session.customer_name = sharedName;
@@ -643,9 +710,36 @@ export async function POST(request: Request) {
       await setSession(chat, session);
       text = phone;
     }
-    if (text === 'ادامه بدون اتصال شماره') { await clearSession(chat); return send(token, chat, menuText(actor.role, actor.operator), keyboard(actor.role)); }
+    if (text === 'ادامه بدون اتصال شماره') { await clearSession(chat); await send(token, chat, menuText(actor.role, actor.operator), keyboard(actor.role)); return NextResponse.json({ ok: true }); }
     if (!text) return NextResponse.json({ ok: true });
     await processText(token, chat, sender, text, db, actor.role, actor.operator, request);
     return NextResponse.json({ ok: true });
-  } catch (error: any) { console.error('Bale webhook processing failed:', error); return NextResponse.json({ ok: true, warning: 'update handled with error' }); }
+  } catch (error: any) {
+    console.error('Bale webhook processing failed:', error);
+    return NextResponse.json({ ok: false, retry: true }, { status: 503 });
+  }
+}
+
+export async function POST(request: Request) {
+  let release: (() => Promise<void>) | null = null;
+  try {
+    const update = await request.clone().json().catch(() => null);
+    const updateId = update?.update_id === undefined || update?.update_id === null ? '' : String(update.update_id);
+    if (!updateId) return processWebhook(request);
+
+    const gate = await claimWebhookUpdate(updateId);
+    if (gate.status === 'done') return NextResponse.json({ ok: true, duplicate: true });
+    if (gate.status === 'busy') return NextResponse.json({ ok: false, retry: true }, { status: 503 });
+
+    release = gate.release;
+    const response = await processWebhook(request);
+    if (response.ok) await gate.complete();
+    else await gate.release();
+    release = null;
+    return response;
+  } catch (error) {
+    if (release) await release();
+    console.error('Bale webhook update gate failed:', error);
+    return NextResponse.json({ ok: false, retry: true }, { status: 503 });
+  }
 }

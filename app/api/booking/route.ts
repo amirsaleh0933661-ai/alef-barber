@@ -78,6 +78,8 @@ async function getDb() {
     } catch (err) { throw new Error('اتصال به پایگاه داده برقرار نشد.'); }
   }
 
+  if (!client && process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
+
   try {
     if (fs.existsSync(dbPath)) {
       return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
@@ -100,6 +102,8 @@ async function saveDb(data: any) {
       return;
     } catch (err) { throw new Error(err instanceof Error ? err.message : 'ذخیره در پایگاه داده انجام نشد.'); }
   }
+
+  if (process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
 
   try {
     data._version = Number(data._version || 0) + 1;
@@ -314,12 +318,16 @@ export async function GET(req: Request) {
   const db = await getDb();
   const url = new URL(req.url);
   const operatorView = url.searchParams.get('view') === 'operator';
-  const safeSalonInfo = (includeSecrets: boolean) => {
+  // Never expose credentials to browsers, including the owner panel.
+  const safeSalonInfo = () => {
     const info = { ...(db.salon_info || {}) };
-    if (!includeSecrets) {
-      delete info.tcart_api_key; delete info.tcart_callback_secret; delete info.bale_bot_token;
-    }
-    return info;
+    const hasTcartApiKey = Boolean(info.tcart_api_key || process.env.TCART_API_KEY);
+    const hasTcartCallbackSecret = Boolean(info.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET);
+    const hasBaleBotToken = Boolean(info.bale_bot_token || process.env.BALE_BOT_TOKEN);
+    delete info.tcart_api_key;
+    delete info.tcart_callback_secret;
+    delete info.bale_bot_token;
+    return { ...info, has_tcart_api_key: hasTcartApiKey, has_tcart_callback_secret: hasTcartCallbackSecret, has_bale_bot_token: hasBaleBotToken };
   };
   const paidBookings = (db.bookings || []).filter((b: any) => b.payment_status === 'PAID');
   const { _version: _dbVersion, customer_bale_links: _customerBaleLinks, ...publicDb } = db;
@@ -346,7 +354,7 @@ export async function GET(req: Request) {
       intervals: filterOwn(db.intervals || []),
       off_days: filterOwn(db.off_days || []),
       discounts: filterOwn(db.discounts || []),
-      salon_info: safeSalonInfo(isOwner)
+      salon_info: safeSalonInfo()
     }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
   }
 
@@ -364,7 +372,7 @@ export async function GET(req: Request) {
     ...publicDb,
     operators,
     bookings: publicSlotBookings,
-    salon_info: safeSalonInfo(false),
+    salon_info: safeSalonInfo(),
     bale_bot_username: String(process.env.BALE_BOT_USERNAME || db?.salon_info?.bale_bot_username || '').replace(/^@/, '').trim()
   }, { headers: { 'Cache-Control': 'no-store, no-cache, must-revalidate' } });
 }
@@ -407,28 +415,7 @@ export async function POST(req: Request) {
        آزمایش پرداخت و اعلان بله
     ========================================= */
     if (body.action === 'send_test_payment_notification') {
-      const developerUsername = String(body.developer_username || '').trim().toLowerCase();
-      const developerPassword = String(body.developer_password || '');
-
-      const developer = (db.operators || []).find((o: any) => {
-        return (
-          String(o.username || '').toLowerCase() === developerUsername &&
-          (o.role === 'developer' || String(o.username || '').toLowerCase() === 'admin' || Number(o.id) === 99)
-        );
-      });
-      const envOwnerMatch = developerUsername === String(process.env.SITE_OWNER_USERNAME || '').trim().toLowerCase()
-        && developerPassword === String(process.env.SITE_OWNER_PASSWORD || '');
-
-      if ((!developer || !verifyPassword(developerPassword, String(developer.password || ''))) && !envOwnerMatch) {
-        return NextResponse.json(
-          {
-            success: false,
-            message: 'اطلاعات مدیر کل صحیح نیست.'
-          },
-          { status: 401 }
-        );
-      }
-
+      // The signed owner session was already validated by protectedActions above.
       const operatorId = Number(body.operator_id);
 
       if (!operatorId) {
@@ -762,11 +749,18 @@ export async function POST(req: Request) {
         }
       }
 
-      const op = (db.operators || []).find(
-        (o: any) => o.id === target.operator_id
-      );
+      if (['CANCELLED', 'CANCELED'].includes(String(target.status || '').toUpperCase())) {
+        return NextResponse.json({ success: true, alreadyCancelled: true, refund_status: target.refund_status || (String(target.payment_status || '').toUpperCase() === 'PAID' ? 'PENDING_MANUAL_REVIEW' : 'NOT_APPLICABLE') });
+      }
 
-      db.bookings.splice(idx, 1);
+      const op = (db.operators || []).find(
+        (o: any) => Number(o.id) === Number(target.operator_id)
+      );
+      target.status = 'CANCELLED';
+      target.cancelled_at = new Date().toISOString();
+      target.cancelled_by = body.action === 'cancel_booking_by_customer' ? 'customer' : 'staff';
+      target.refund_status = String(target.payment_status || '').toUpperCase() === 'PAID' ? 'PENDING_MANUAL_REVIEW' : 'NOT_APPLICABLE';
+      target.cancellation_note = String(body.reason || '').trim().slice(0, 300);
 
       await saveDb(db);
 
@@ -775,7 +769,9 @@ export async function POST(req: Request) {
         operator_name: op?.name || 'آرایشگر',
         operator_phone: op?.phone || '',
         date: target.date,
-        time: target.start_time
+        time: target.start_time,
+        refund_status: target.refund_status,
+        message: target.refund_status === 'PENDING_MANUAL_REVIEW' ? 'نوبت لغو شد؛ بازپرداخت وجه به‌صورت خودکار انجام نشده و باید جداگانه بررسی شود.' : 'نوبت لغو شد.'
       });
     }
 
@@ -796,15 +792,20 @@ export async function POST(req: Request) {
         map_url: body.map_url ?? db.salon_info.map_url,
         arrival_rule: body.arrival_rule ?? db.salon_info.arrival_rule,
         cancellation_rule: body.cancellation_rule ?? db.salon_info.cancellation_rule,
-        tcart_api_key: body.tcart_api_key ?? db.salon_info.tcart_api_key,
-        bale_bot_token: body.bale_bot_token ?? db.salon_info.bale_bot_token
+        tcart_api_key: String(body.tcart_api_key || '').trim() || db.salon_info.tcart_api_key || '',
+        bale_bot_token: String(body.bale_bot_token || '').trim() || db.salon_info.bale_bot_token || ''
       };
 
       await saveDb(db);
 
       return NextResponse.json({
         success: true,
-        salon_info: db.salon_info
+        salon_info: {
+          ...Object.fromEntries(Object.entries(db.salon_info).filter(([key]) => !['tcart_api_key', 'tcart_callback_secret', 'bale_bot_token'].includes(key))),
+          has_tcart_api_key: Boolean(db.salon_info.tcart_api_key || process.env.TCART_API_KEY),
+          has_tcart_callback_secret: Boolean(db.salon_info.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET),
+          has_bale_bot_token: Boolean(db.salon_info.bale_bot_token || process.env.BALE_BOT_TOKEN)
+        }
       });
     }
 
@@ -1117,11 +1118,10 @@ export async function POST(req: Request) {
     }
 
     if (body.action === 'reset_all_bookings') {
-      db.bookings = [];
-
-      await saveDb(db);
-
-      return NextResponse.json({ success: true });
+      return NextResponse.json({
+        success: false,
+        error: 'پاک‌کردن دسته‌جمعی نوبت‌ها غیرفعال است تا سوابق مالی و پیگیری‌ها حفظ شوند. نوبت‌ها را به‌صورت جداگانه لغو کنید.'
+      }, { status: 409 });
     }
 
     /* =========================================

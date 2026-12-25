@@ -15,6 +15,7 @@ function getRedis() { if (!client && redisUrl) client = new Redis(redisUrl, { ma
 async function getDb() {
   const r = getRedis();
   if (r) { if (r.status === 'wait') await r.connect(); const raw = await r.get(DB_KEY); if (raw) return normalizeDbVersion(JSON.parse(raw)); }
+  if (!r && process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
   if (fs.existsSync(dbPath)) return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
   return normalizeDbVersion({ operators: [], salon_info: {} });
 }
@@ -25,6 +26,7 @@ async function saveDb(data: any) {
     await saveVersionedDb(r, DB_KEY, data);
     return;
   }
+  if (process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
   data._version = Number(data._version || 0) + 1;
   fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), 'utf8');
 }
@@ -44,9 +46,11 @@ async function isLoginRateLimited(request: Request, username: string) {
       if (count === 1) await r.expire(key, 15 * 60);
       return count > 8;
     } catch (error) {
-      console.error('Login rate limit Redis fallback:', error);
+      console.error('Login rate limit Redis unavailable:', error);
+      if (process.env.NODE_ENV === 'production') throw new Error('Login protection storage is unavailable.');
     }
   }
+  if (!r && process.env.NODE_ENV === 'production') throw new Error('Login protection storage is not configured.');
   const now = Date.now();
   const current = localLoginAttempts.get(key);
   if (!current || current.expiresAt <= now) {
@@ -125,6 +129,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, operator: { ...safeOperator(operator), role } }, { headers: { 'Set-Cookie': operatorCookie(token) } });
   } catch (error: any) {
     console.error('Operator auth error:', error);
-    return NextResponse.json({ success: false, error: 'خطای احراز هویت.' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'سرویس ورود موقتاً در دسترس نیست.' }, { status: 503 });
   }
 }
