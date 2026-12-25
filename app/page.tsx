@@ -135,6 +135,8 @@ export default function BookingPage() {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isDataLoaded, setIsDataLoaded] = useState<boolean>(false);
+  const [dataLoadError, setDataLoadError] = useState<boolean>(false);
   const [currentYear, setCurrentYear] = useState<number>(2026);
 
   const [db, setDb] = useState<any>({ 
@@ -179,9 +181,8 @@ export default function BookingPage() {
   const [clientTheme, setClientTheme] = useState<'dark' | 'light'>('dark');
   const [clientAccent, setClientAccent] = useState<'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'>('silver');
   const [showThemePanel, setShowThemePanel] = useState(false);
-  const [showInstallPrompt, setShowInstallPrompt] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
-  const [isMobileDevice, setIsMobileDevice] = useState(false);
+  const [isStandalone, setIsStandalone] = useState(false);
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
@@ -194,6 +195,7 @@ export default function BookingPage() {
       const res = await fetch('/api/booking');
       const data = await res.json();
       setDb(data);
+      setDataLoadError(false);
 
       if (data.current_theme === 'light' || data.current_theme === 'dark') {
         setClientTheme(data.current_theme);
@@ -210,7 +212,9 @@ export default function BookingPage() {
       }
     } catch {
       console.error('خطا در بارگذاری اطلاعات');
+      setDataLoadError(true);
     } finally {
+      setIsDataLoaded(true);
       setTimeout(() => setIsRefreshing(false), 400);
     }
   };
@@ -234,24 +238,18 @@ export default function BookingPage() {
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
-    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.matchMedia('(max-width: 767px)').matches;
-    setIsMobileDevice(mobile);
     const standalone = window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true;
-    const dismissed = localStorage.getItem('alef_install_prompt_dismissed') === '1';
+    setIsStandalone(standalone);
     const onBeforeInstall = (event: any) => {
       event.preventDefault();
       setDeferredInstallPrompt(event);
-      if (mobile && !standalone && !dismissed) setShowInstallPrompt(true);
     };
     const onInstalled = () => {
-      setShowInstallPrompt(false);
-      localStorage.setItem('alef_install_prompt_dismissed', '1');
+      setIsStandalone(true);
+      setDeferredInstallPrompt(null);
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
     window.addEventListener('appinstalled', onInstalled);
-    const installTimer = mobile && !standalone && !dismissed
-      ? window.setTimeout(() => setShowInstallPrompt(true), 1400)
-      : undefined;
 
     const days = getShamsiNext7Days();
     setShamsiDays(days);
@@ -280,7 +278,6 @@ export default function BookingPage() {
     }
 
     return () => {
-      if (installTimer) window.clearTimeout(installTimer);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
       window.removeEventListener('appinstalled', onInstalled);
     };
@@ -373,20 +370,16 @@ export default function BookingPage() {
     setClientTheme(next);
   };
 
-  const dismissInstallPrompt = () => {
-    setShowInstallPrompt(false);
-    localStorage.setItem('alef_install_prompt_dismissed', '1');
-  };
-
   const installApp = async () => {
     if (deferredInstallPrompt) {
-      deferredInstallPrompt.prompt();
-      const choice = await deferredInstallPrompt.userChoice;
-      if (choice?.outcome === 'accepted') dismissInstallPrompt();
+      const promptEvent = deferredInstallPrompt;
+      promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      if (choice?.outcome === 'accepted') setIsStandalone(true);
       setDeferredInstallPrompt(null);
       return;
     }
-    showToast('از منوی مرورگر گزینه Add to Home Screen یا افزودن به صفحه اصلی را بزنید.', 'success');
+    showToast('برای نصب در آیفون: Share مرورگر را بزنید و گزینه Add to Home Screen را انتخاب کنید. در اندروید هم از منوی مرورگر «نصب برنامه» را بزنید.', 'success');
   };
 
   const salon = db.salon_info || {};
@@ -854,23 +847,26 @@ export default function BookingPage() {
         .booking-page .booking-shell { position:relative; overflow:hidden; border-color:rgba(245,190,70,.18); box-shadow:0 24px 90px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.06); }
         .booking-page .alef-hero { position:relative; padding:1.15rem 1rem 1.4rem; border-radius:1.5rem; background:radial-gradient(ellipse at 50% 0%,rgba(214,173,104,.13),transparent 72%),linear-gradient(135deg,rgba(255,255,255,.025),transparent 65%); }
         .booking-page .alef-hero h1 { letter-spacing:-.045em; text-wrap:balance; }
-        .booking-page .alef-barber-visual { min-height:310px; position:relative; isolation:isolate; overflow:hidden; border:1px solid rgba(203,213,225,.2); border-radius:1.6rem; background:radial-gradient(ellipse at 50% 42%,rgba(148,163,184,.22),transparent 36%),radial-gradient(ellipse at 85% 15%,rgba(192,163,111,.16),transparent 35%),linear-gradient(145deg,#202833 0%,#10151d 52%,#090c12 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 25px 70px rgba(0,0,0,.32); }
-        .booking-page .alef-visual-grid { position:absolute; inset:0; opacity:.2; background-image:linear-gradient(rgba(203,213,225,.14) 1px,transparent 1px),linear-gradient(90deg,rgba(203,213,225,.14) 1px,transparent 1px); background-size:34px 34px; mask-image:linear-gradient(135deg,#000,transparent 78%); }
-        .booking-page .alef-visual-orbit { position:absolute; width:240px; height:240px; border:1px solid rgba(203,213,225,.17); border-radius:50%; left:50%; top:43%; transform:translate(-50%,-50%); }
-        .booking-page .alef-visual-orbit-one { width:290px;height:290px;border-style:dashed;animation:alef-orbit 36s linear infinite; }
-        .booking-page .alef-visual-orbit-two { width:210px;height:210px;border-color:rgba(207,177,127,.25); }
-        .booking-page .alef-chair-emblem { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); width:150px;height:150px; display:grid;place-items:center; }
-        .booking-page .alef-chair-ring { width:126px;height:126px;border-radius:38px;border:1px solid rgba(226,232,240,.3);background:linear-gradient(145deg,rgba(226,232,240,.15),rgba(15,23,42,.35));box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px rgba(255,255,255,.18);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;transform:rotate(-8deg);color:#d7e0eb; }
-        .booking-page .alef-chair-ring span { font-size:30px;font-weight:900;letter-spacing:.18em;padding-left:.18em;color:#d7e0eb; }
-        .booking-page .alef-chair-scissors { color:#c8a46d; }
-        .booking-page .alef-chair-base { position:absolute;bottom:0;width:58px;height:18px;border-top:2px solid rgba(203,213,225,.6);border-bottom:2px solid rgba(203,213,225,.3); }
-        .booking-page .alef-visual-side-label { position:absolute;top:24px;left:22px;writing-mode:vertical-rl;letter-spacing:.24em;font-size:8px;color:rgba(226,232,240,.55); }
-        .booking-page .alef-barber-visual .alef-image-caption { position:absolute;right:22px;bottom:20px;display:flex;flex-direction:column;gap:5px;color:#e2e8f0; }
-        .booking-page .alef-barber-visual .alef-image-caption span {font-size:8px;letter-spacing:.2em;color:#c8a46d;}
-        .booking-page .alef-barber-visual .alef-image-caption b {font-size:14px;}
-        .booking-page .alef-barber-visual .alef-image-index {position:absolute;left:22px;bottom:22px;color:#cbd5e1;font:11px ui-monospace,monospace;display:flex;align-items:center;gap:8px;}
-        .booking-page .alef-barber-visual .alef-image-index i {width:24px;height:1px;background:#c8a46d;}
-        @keyframes alef-orbit { to { transform:translate(-50%,-50%) rotate(360deg); } }
+        @property --alef-edge-angle{syntax:"<angle>";inherits:false;initial-value:0deg}
+        .booking-page .alef-barber-visual{min-height:310px;position:relative;isolation:isolate;overflow:hidden;border:1px solid rgba(203,213,225,.18);border-radius:1.6rem;background:radial-gradient(ellipse at 34% 50%,rgba(66,111,157,.2),transparent 36%),linear-gradient(145deg,#1b2735 0%,#0d131d 58%,#080b11 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 25px 70px rgba(0,0,0,.32)}
+        .booking-page .alef-barber-visual:before{content:"";position:absolute;z-index:8;inset:0;padding:1.5px;border-radius:inherit;background:conic-gradient(from var(--alef-edge-angle),rgba(220,38,54,.08),rgba(226,232,240,.72),rgba(36,104,189,.72),rgba(248,250,252,.2),rgba(220,38,54,.72),rgba(220,38,54,.08));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;animation:alef-edge-turn 12s linear infinite}
+        .booking-page .alef-pole-backlight{position:absolute;width:290px;height:290px;left:30%;top:49%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(91,145,194,.25),rgba(31,53,78,.12) 42%,transparent 72%);filter:blur(9px)}
+        .booking-page .alef-pole-scene{position:absolute;left:30%;top:50%;width:118px;height:276px;transform:translate(-50%,-50%) perspective(900px) rotateY(-17deg) rotateZ(-2deg);filter:drop-shadow(21px 25px 17px rgba(0,0,0,.58))}
+        .booking-page .alef-pole-cylinder{position:absolute;inset:16px 13px;border-radius:48px;overflow:hidden;background:linear-gradient(90deg,#536071 0%,#f8fafc 12%,#e7edf4 24%,#fff 42%,#9aa8b8 76%,#354253 100%);box-shadow:inset 8px 0 11px rgba(255,255,255,.8),inset -12px 0 17px rgba(2,8,18,.66),0 0 0 2px rgba(211,222,235,.48),0 0 0 5px rgba(24,35,49,.92),0 0 0 6px rgba(219,229,240,.35)}
+        .booking-page .alef-pole-stripes{position:absolute;inset:-85px -48px;background:repeating-linear-gradient(135deg,#f8fafc 0 18px,#d91f35 18px 37px,#f8fafc 37px 55px,#1f65b8 55px 74px,#f8fafc 74px 92px);background-size:100% 196px;animation:alef-pole-spin 2.2s linear infinite;filter:saturate(1.22);transform:translateZ(0)}
+        .booking-page .alef-pole-cylinder:before{content:"";position:absolute;z-index:2;inset:0;background:linear-gradient(90deg,rgba(255,255,255,.82) 0%,rgba(255,255,255,.2) 12%,transparent 28%,rgba(255,255,255,.22) 46%,rgba(0,0,0,.12) 68%,rgba(0,0,0,.58) 100%),radial-gradient(ellipse at 48% 50%,transparent 35%,rgba(0,0,0,.24) 100%);pointer-events:none}
+        .booking-page .alef-pole-cylinder:after{content:"";position:absolute;z-index:3;inset:0 0 0 12%;width:13%;background:linear-gradient(90deg,rgba(255,255,255,.42),rgba(255,255,255,.03));filter:blur(4px);pointer-events:none}
+        .booking-page .alef-pole-cap{position:absolute;z-index:4;left:-3px;width:calc(100% + 6px);height:31px;border-radius:50%;background:linear-gradient(180deg,#fff 0%,#aeb9c7 12%,#f8fafc 28%,#667487 58%,#f3f6fa 76%,#697789 100%);box-shadow:0 6px 12px rgba(0,0,0,.45),inset 0 2px 4px #fff,inset 0 -3px 4px rgba(12,20,32,.5)}
+        .booking-page .alef-pole-cap-top{top:4px}.booking-page .alef-pole-cap-bottom{bottom:4px}
+        .booking-page .alef-pole-reflection{position:absolute;z-index:5;inset:24px 25px;width:11px;border-radius:50%;background:linear-gradient(90deg,rgba(255,255,255,.76),rgba(255,255,255,.08));filter:blur(2px);pointer-events:none}
+        .booking-page .alef-pole-side-copy{position:absolute;right:8%;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:12px;text-align:right;color:#e5edf6;text-shadow:0 2px 18px rgba(0,0,0,.42)}
+        .booking-page .alef-pole-side-copy span{font:9px ui-monospace,monospace;letter-spacing:.22em;color:#a9bfd7}
+        .booking-page .alef-pole-side-copy b{font-size:clamp(20px,3vw,30px);font-weight:800;letter-spacing:-.04em}
+        .booking-page .alef-pole-side-copy small{font:9px ui-monospace,monospace;letter-spacing:.18em;color:#8298b1}
+        .booking-page .alef-pole-floor-glow{position:absolute;left:12%;right:12%;bottom:22px;height:2px;background:linear-gradient(90deg,transparent,rgba(210,222,238,.5),transparent);box-shadow:0 0 28px 8px rgba(65,111,158,.18)}
+        @keyframes alef-pole-spin{from{background-position:0 0}to{background-position:0 196px}}
+        @keyframes alef-edge-turn{to{--alef-edge-angle:360deg}}
+        @media(prefers-reduced-motion:reduce){.booking-page .alef-pole-stripes,.booking-page .alef-barber-visual:before{animation:none}}
 
         .booking-page .booking-shell > div:has(> label) { padding:1rem; border:1px solid rgba(148,163,184,.13); border-radius:1.35rem; background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012)); box-shadow:0 10px 28px rgba(0,0,0,.10); }
         .booking-page.theme-light .booking-shell > div:has(> label) { background:linear-gradient(145deg,#fff,#f8f9fc); border-color:#e8ebf2; box-shadow:0 10px 28px rgba(31,41,65,.045); }
@@ -911,15 +907,17 @@ export default function BookingPage() {
         @media (max-width:640px) { .booking-page { padding-bottom:24px; } .booking-page .booking-shell { border-radius:26px; } }
       `}</style>
       <div className="pointer-events-none fixed inset-0 overflow-hidden"><div className={`absolute -top-40 -right-32 w-96 h-96 rounded-full blur-[120px] ${isDark ? 'bg-fuchsia-600/10' : 'bg-violet-300/25'}`}/><div className={`absolute top-[35%] -left-40 w-96 h-96 rounded-full blur-[130px] ${isDark ? 'bg-amber-500/10' : 'bg-amber-200/30'}`}/><div className={`absolute bottom-0 right-1/3 w-96 h-72 rounded-full blur-[130px] ${isDark ? 'bg-violet-600/10' : 'bg-pink-200/20'}`}/></div>
-      {showInstallPrompt && isMobileDevice && <div className="fixed inset-0 z-[150] bg-black/75 backdrop-blur-md flex items-end sm:items-center justify-center p-3 sm:p-5">
-        <div className="w-full max-w-sm rounded-[2rem] border border-amber-200/20 bg-[#15131b] p-5 shadow-[0_25px_90px_rgba(0,0,0,.7)] animate-fadeIn">
-          <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-3"><div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-200 to-amber-500 text-black grid place-items-center shadow-lg"><Smartphone className="w-6 h-6"/></div><div><b className="text-white block">نصب اپلیکیشن سالن</b><span className="text-[11px] text-slate-400">رزرو سریع‌تر، همیشه در دسترس</span></div></div><button onClick={dismissInstallPrompt} className="p-2 rounded-xl text-slate-400 hover:bg-white/10"><X className="w-4 h-4"/></button></div>
-          <p className="text-xs leading-6 text-slate-300 mt-4">برای دسترسی راحت‌تر، صفحه نوبت‌دهی را به صفحه اصلی گوشی اضافه کن؛ مثل یک اپلیکیشن مستقل باز می‌شود.</p>
-          <button onClick={installApp} className="mt-4 w-full rounded-xl bg-gradient-to-l from-amber-300 to-yellow-500 py-3.5 text-sm font-black text-black shadow-lg shadow-amber-500/15 flex items-center justify-center gap-2"><Download className="w-4 h-4"/> نصب / افزودن به صفحه اصلی</button>
-          <button onClick={dismissInstallPrompt} className="mt-2 w-full rounded-xl py-2.5 text-xs font-bold text-slate-400 hover:text-white">فعلاً نه</button>
-          {!deferredInstallPrompt && <p className="text-[10px] text-slate-500 text-center mt-2">در آیفون: دکمه Share مرورگر ← Add to Home Screen</p>}
-        </div>
-      </div>}
+      {!isStandalone && (
+        <button
+          type="button"
+          onClick={() => { void installApp(); }}
+          aria-label="نصب اپلیکیشن الف"
+          className="fixed bottom-[88px] left-3 sm:bottom-6 sm:left-6 z-[95] inline-flex items-center gap-1.5 rounded-full border border-slate-400/25 bg-slate-950/90 px-3 py-2 text-[10px] font-bold text-slate-100 shadow-lg shadow-black/25 backdrop-blur-xl transition hover:border-slate-300/50 hover:bg-slate-900 active:scale-95"
+        >
+          <Download className="h-3.5 w-3.5 text-slate-300" />
+          <span>نصب اپ</span>
+        </button>
+      )}
 
       
       {toast && (
@@ -1186,16 +1184,18 @@ export default function BookingPage() {
             <a href="#booking-start" className="alef-primary-cta">انتخاب زمان و رزرو <ArrowUpLeft size={17}/></a>
             <a href="#gallery" className="alef-text-link">دیدن نمونه‌کارها <ArrowLeft size={15}/></a>
           </div>
-          <div className="alef-hero-meta"><span><b>{availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{(db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
+          <div className="alef-hero-meta"><span><b>{!isDataLoaded ? '…' : dataLoadError ? '—' : availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{!isDataLoaded ? '…' : dataLoadError ? '—' : (db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
         </div>
         <div className="alef-hero-visual alef-barber-visual" aria-label="هویت بصری استودیوی پیرایش مردانه الف">
-          <div className="alef-visual-grid" aria-hidden="true"/>
-          <div className="alef-visual-orbit alef-visual-orbit-one" aria-hidden="true"/>
-          <div className="alef-visual-orbit alef-visual-orbit-two" aria-hidden="true"/>
-          <div className="alef-chair-emblem"><div className="alef-chair-ring"><Scissors className="alef-chair-scissors" size={30}/><span>AB</span></div><div className="alef-chair-base"/></div>
-          <div className="alef-visual-side-label">GROOMING · CRAFT · DETAIL</div>
-          <div className="alef-image-caption"><span>THE ALEF EXPERIENCE</span><b>استایل مردانه؛ با امضای شما</b></div>
-          <div className="alef-image-index">01 <i/> 03</div>
+          <div className="alef-pole-backlight" aria-hidden="true"/>
+          <div className="alef-pole-scene" role="img" aria-label="میله کلاسیک آرایشگاه با نوارهای قرمز، سفید و آبی در حال چرخش">
+            <div className="alef-pole-cap alef-pole-cap-top"/>
+            <div className="alef-pole-cylinder"><div className="alef-pole-stripes"/></div>
+            <div className="alef-pole-cap alef-pole-cap-bottom"/>
+            <div className="alef-pole-reflection"/>
+          </div>
+          <div className="alef-pole-side-copy"><span>BARBER SHOP · EST. ALEF</span><b>هنر پیرایش مردانه</b><small>PRECISION · STYLE · DETAIL</small></div>
+          <div className="alef-pole-floor-glow" aria-hidden="true"/>
         </div>
       </section>
       <div className="alef-trust-strip" aria-label="ویژگی‌های خدمات">
@@ -1212,6 +1212,9 @@ export default function BookingPage() {
             <button type="button" className="alef-welcome-primary" onClick={() => { setShowWelcome(false); setTimeout(() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>
               شروع نوبت‌دهی <ArrowUpLeft size={17}/>
             </button>
+            {!isStandalone && <button type="button" onClick={() => { void installApp(); }} className="mx-auto mt-3 inline-flex items-center gap-1.5 rounded-full border border-slate-400/25 bg-slate-500/10 px-3 py-2 text-[10px] font-bold text-current/80 transition hover:bg-slate-500/15">
+              <Download className="h-3.5 w-3.5"/> نصب اپلیکیشن
+            </button>}
             <button type="button" className="alef-welcome-secondary" onClick={() => setShowWelcome(false)}>فعلاً فقط مشاهده می‌کنم</button>
           </div>
         </div>
