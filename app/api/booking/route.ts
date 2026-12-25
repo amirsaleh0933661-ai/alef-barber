@@ -1184,8 +1184,20 @@ export async function POST(req: Request) {
         const reqEndTime = minsToTime(reqEndMins);
         const isOff = (db.off_days || []).some((d: any) => Number(d.operator_id) === opId && d.date === date);
         const inShift = (db.intervals || []).some((it: any) => Number(it.operator_id) === opId && it.date === date && reqStartMins >= timeToMins(it.start_time) && reqEndMins <= timeToMins(it.end_time));
-        const activeBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 5 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
-        const conflict = activeBookings.some((b: any) => Number(b.operator_id) === opId && b.date === date && reqStartMins < timeToMins(b.end_time || minsToTime(timeToMins(b.start_time) + Number(b.duration || 30))) && timeToMins(b.start_time) < reqEndMins);
+        // Pending invoices do not own a slot. Multiple customers may reach payment;
+        // the first server-verified successful payment wins the slot in /api/payment.
+        // Only confirmed/paid bookings block creation of another invoice.
+        const activeBookings = (db.bookings || []).filter((b: any) =>
+          String(b.payment_status || '').toUpperCase() === 'PAID' &&
+          String(b.status || '').toUpperCase() === 'CONFIRMED' &&
+          !b.is_test &&
+          !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
+        );
+        const conflict = activeBookings.some((b: any) =>
+          Number(b.operator_id) === opId && b.date === date &&
+          reqStartMins < timeToMins(b.end_time || minsToTime(timeToMins(b.start_time) + Number(b.duration || 30))) &&
+          timeToMins(b.start_time) < reqEndMins
+        );
         if (isOff || !inShift || conflict) return NextResponse.json({ success: false, error: 'این ساعت در برنامه آرایشگر آزاد نیست؛ لطفاً زمان دیگری انتخاب کنید.' }, { status: 409 });
         if ((db.bookings || []).some((b: any) => String(b.id) === String(booking_id))) return NextResponse.json({ success: false, error: 'شناسه رزرو تکراری است؛ دوباره تلاش کنید.' }, { status: 409 });
         const barberName = op.name || 'آرایشگر';
