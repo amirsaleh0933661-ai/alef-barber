@@ -96,6 +96,8 @@ async function getDb() {
     }
   }
 
+  if (!client && process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
+
   try {
     if (fs.existsSync(dbPath)) {
       return normalizeDbVersion(JSON.parse(fs.readFileSync(dbPath, 'utf8')));
@@ -121,7 +123,8 @@ async function saveDb(data: any) {
   }
 
   try {
-    data._version = Number(data._version || 0) + 1;
+    if (process.env.NODE_ENV === 'production') throw new Error('Redis is required for production data storage.');
+  data._version = Number(data._version || 0) + 1;
     fs.writeFileSync(
       dbPath,
       JSON.stringify(data, null, 2),

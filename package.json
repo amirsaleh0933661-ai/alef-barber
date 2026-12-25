@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:smoke": "node scripts/smoke-test.mjs",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "ioredis": "^6.0.0",

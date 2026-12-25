@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import Redis from 'ioredis';
+import { randomBytes } from 'crypto';
 import { normalizeDbVersion, saveVersionedDb } from '@/lib/db-version';
 
 export const runtime = 'nodejs';
@@ -83,31 +84,44 @@ export async function GET(request: Request) {
   if (!token) return NextResponse.json({ ok: false, error: 'Bale token is not configured' }, { status: 503 });
   const now = Date.now();
   const lockClient = redis();
+  const lockKey = 'alef_appointment_reminder_cron_lock';
+  const lockValue = randomBytes(16).toString('hex');
+  if (process.env.VERCEL && !lockClient) {
+    return NextResponse.json({ ok: false, error: 'Persistent Redis storage is required for scheduled reminders.' }, { status: 503 });
+  }
   if (lockClient) {
     if (lockClient.status === 'wait') await lockClient.connect();
-    const lock = await lockClient.set('alef_appointment_reminder_cron_lock', String(now), 'EX', 240, 'NX');
+    const lock = await lockClient.set(lockKey, lockValue, 'EX', 240, 'NX');
     if (lock !== 'OK') return NextResponse.json({ ok: true, skipped: 'another reminder run is active' });
   }
+
   let sent = 0, skipped = 0, failed = 0;
-  const dateCache = new Map<string, string | null>();
-  for (const booking of (db.bookings || [])) {
-    if (String(booking.payment_status || '').toUpperCase() !== 'PAID' || !booking.customer_chat_id || booking.reminder_1h_sent_at || booking.is_test || ['CANCELLED', 'CANCELED'].includes(String(booking.status || '').toUpperCase())) { skipped++; continue; }
-    let gregorian = dateCache.get(String(booking.date));
-    if (gregorian === undefined) { gregorian = gregorianDateForPersian(String(booking.date)); dateCache.set(String(booking.date), gregorian); }
-    if (!gregorian || !/^\d{2}:\d{2}$/.test(String(booking.start_time || ''))) { skipped++; continue; }
-    const due = Date.parse(`${gregorian}T${booking.start_time}:00+03:30`) - 60 * 60 * 1000;
-    if (!Number.isFinite(due) || due > now || due < now - 7 * 60 * 1000) { skipped++; continue; }
-    const operator = (db.operators || []).find((x: any) => Number(x.id) === Number(booking.operator_id));
-    try {
-      const ok = await sendReminder(token, String(booking.customer_chat_id), booking, operator, db.salon_info || {});
-      if (ok) { booking.reminder_1h_sent_at = new Date().toISOString(); sent++; }
-      else { booking.reminder_last_error_at = new Date().toISOString(); failed++; }
-    } catch (error) {
-      booking.reminder_last_error_at = new Date().toISOString(); failed++;
-      console.error('Appointment reminder failed:', error);
+  try {
+    const dateCache = new Map<string, string | null>();
+    for (const booking of (db.bookings || [])) {
+      if (String(booking.payment_status || '').toUpperCase() !== 'PAID' || !booking.customer_chat_id || booking.reminder_1h_sent_at || booking.is_test || ['CANCELLED', 'CANCELED'].includes(String(booking.status || '').toUpperCase())) { skipped++; continue; }
+      let gregorian = dateCache.get(String(booking.date));
+      if (gregorian === undefined) { gregorian = gregorianDateForPersian(String(booking.date)); dateCache.set(String(booking.date), gregorian); }
+      if (!gregorian || !/^\\d{2}:\\d{2}$/.test(String(booking.start_time || ''))) { skipped++; continue; }
+      const due = Date.parse(`${gregorian}T${booking.start_time}:00+03:30`) - 60 * 60 * 1000;
+      if (!Number.isFinite(due) || due > now || due < now - 7 * 60 * 1000) { skipped++; continue; }
+      const operator = (db.operators || []).find((x: any) => Number(x.id) === Number(booking.operator_id));
+      try {
+        const ok = await sendReminder(token, String(booking.customer_chat_id), booking, operator, db.salon_info || {});
+        if (ok) { booking.reminder_1h_sent_at = new Date().toISOString(); sent++; }
+        else { booking.reminder_last_error_at = new Date().toISOString(); failed++; }
+      } catch (error) {
+        booking.reminder_last_error_at = new Date().toISOString(); failed++;
+        console.error('Appointment reminder failed:', error);
+      }
+    }
+    if (sent || failed) await saveDb(db);
+    return NextResponse.json({ ok: true, sent, skipped, failed });
+  } finally {
+    if (lockClient) {
+      try {
+        await lockClient.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, lockKey, lockValue);
+      } catch (error) { console.error('Reminder cron lock release failed:', error); }
     }
   }
-  if (sent || failed) await saveDb(db);
-  if (lockClient) { try { await lockClient.del('alef_appointment_reminder_cron_lock'); } catch (error) { console.error('Reminder cron lock release failed:', error); } }
-  return NextResponse.json({ ok: true, sent, skipped, failed });
 }

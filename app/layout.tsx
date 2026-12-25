@@ -2,8 +2,10 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'سالن پیرایش الف',
-  description: 'سامانه نوبت‌دهی آنلاین و هوشمند سالن پیرایش الف',
+  title: { default: 'سالن پیرایش الف | رزرو آنلاین', template: '%s | سالن پیرایش الف' },
+  description: 'رزرو آنلاین خدمات پیرایش، انتخاب آرایشگر و مدیریت نوبت‌های سالن پیرایش الف.',
+  applicationName: 'پیرایش الف',
+  keywords: ['سالن پیرایش الف', 'رزرو آنلاین آرایشگاه', 'نوبت‌دهی آرایشگاه'],
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
@@ -16,7 +18,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
-  userScalable: false,
+  userScalable: true,
   themeColor: '#090d16',
 };
 

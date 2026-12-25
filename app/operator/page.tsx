@@ -7,7 +7,7 @@ import {
   Scissors, BarChart3, TrendingUp, Check,
   Shield, Bell, BellRing, Volume2, X, Sun, Moon, KeyRound,
   Phone, MapPin, Settings, Sparkles, Ban, Image as ImageIcon,
-  Code2, Sliders, Home, UserPlus, MessageSquare, RotateCcw,
+  Code2, Sliders, Home, UserPlus, MessageSquare,
   CreditCard, CheckCircle2, XCircle, Zap, Info
 } from 'lucide-react';
 
@@ -174,7 +174,6 @@ export default function OperatorPanel() {
   // ---------------------------------------------------------
 
   const [testOperatorId, setTestOperatorId] = useState('');
-  const [testDeveloperPassword, setTestDeveloperPassword] = useState('');
   const [testSending, setTestSending] = useState(false);
 
   const [testNotificationResult, setTestNotificationResult] = useState<{
@@ -212,8 +211,8 @@ export default function OperatorPanel() {
         setInstallPromptInput(data.salon_info.install_prompt_text || '');
         setArrivalRuleInput(data.salon_info.arrival_rule || '');
         setCancellationRuleInput(data.salon_info.cancellation_rule || '');
-        setTcartApiKeyInput(data.salon_info.tcart_api_key || '');
-        setBaleBotTokenInput(data.salon_info.bale_bot_token || '');
+        setTcartApiKeyInput('');
+        setBaleBotTokenInput('');
       }
 
       if (data.current_theme === 'light' || data.current_theme === 'dark') {
@@ -333,7 +332,6 @@ export default function OperatorPanel() {
     try { await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'logout' }) }); } catch {}
     localStorage.removeItem('op_session');
     setOperator(null);
-    setTestDeveloperPassword('');
   };
 
   const handleSaveTcartApiKey = async (e: React.FormEvent) => {
@@ -381,11 +379,6 @@ export default function OperatorPanel() {
       return;
     }
 
-    if (!testDeveloperPassword.trim()) {
-      showToast('رمز عبور مدیر کل را وارد کنید.', 'error');
-      return;
-    }
-
     const selectedOperator = (db.operators || []).find(
       (item: any) => String(item.id) === String(testOperatorId)
     );
@@ -400,8 +393,8 @@ export default function OperatorPanel() {
       return;
     }
 
-    if (!db.salon_info?.bale_bot_token) {
-      showToast('توکن ربات بله در تنظیمات سالن ثبت نشده است.', 'error');
+    if (!db.salon_info?.has_bale_bot_token) {
+      showToast('توکن ربات بله در تنظیمات سالن یا Vercel تنظیم نشده است.', 'error');
       return;
     }
 
@@ -419,8 +412,6 @@ export default function OperatorPanel() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'send_test_payment_notification',
-          developer_username: operator.username || 'admin',
-          developer_password: testDeveloperPassword.trim(),
           operator_id: Number(testOperatorId),
           test_request_id: requestId,
           date: todayDate
@@ -666,30 +657,6 @@ export default function OperatorPanel() {
     } else {
       showToast('خطا در ایجاد کد تخفیف', 'error');
     }
-  };
-
-  const handleResetAllBookings = () => {
-    setConfirmDialog({
-      isOpen: true,
-      title: 'ریست کلیه نوبت‌ها',
-      message: 'آیا مایلید تمام نوبت‌های ثبت‌شده تا الان صفر شوند؟',
-      onConfirm: async () => {
-        const res = await fetch('/api/booking', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action: 'reset_all_bookings'
-          })
-        });
-
-        const result = await res.json();
-
-        if (result.success) {
-          showToast('تمام نوبت‌ها صفر شدند.', 'success');
-          loadData();
-        }
-      }
-    });
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1027,9 +994,20 @@ export default function OperatorPanel() {
 
     const totalTodayClients = todayBookings.length;
 
-    const totalTodayRevenue = todayBookings.reduce(
+    const isRevenueBooking = (b: any) =>
+      String(b.payment_status || '').toUpperCase() === 'PAID' &&
+      !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase());
+    const paidTodayBookings = todayBookings.filter(isRevenueBooking);
+    const totalTodayRevenue = paidTodayBookings.reduce(
       (acc: number, b: any) => acc + Number(b.amount || 0),
       0
+    );
+    const monthKey = todayDate.slice(0, 7);
+    const monthBookings = monthKey ? allBookings.filter((b: any) => String(b.date || '').startsWith(monthKey)) : [];
+    const paidMonthBookings = monthBookings.filter(isRevenueBooking);
+    const totalMonthRevenue = paidMonthBookings.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+    const pendingMonthBookings = monthBookings.filter((b: any) =>
+      !isRevenueBooking(b) && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
     );
 
     const operatorStats = barbers.map((op: any) => {
@@ -1048,15 +1026,16 @@ export default function OperatorPanel() {
           ? Math.round((countToday / totalTodayClients) * 100)
           : 0;
 
-      const revenueToday = opTodayBookings.reduce(
-        (acc: number, b: any) => acc + Number(b.amount || 0),
-        0
-      );
-
-      const totalRevenue = opAllBookings.reduce(
-        (acc: number, b: any) => acc + Number(b.amount || 0),
-        0
-      );
+      const paidOpToday = opTodayBookings.filter(isRevenueBooking);
+      const revenueToday = paidOpToday.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+      const paidOpAll = opAllBookings.filter(isRevenueBooking);
+      const totalRevenue = paidOpAll.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+      const monthOpBookings = monthBookings.filter((b: any) => Number(b.operator_id) === Number(op.id));
+      const paidMonthOp = monthOpBookings.filter(isRevenueBooking);
+      const monthRevenue = paidMonthOp.reduce((acc: number, b: any) => acc + Number(b.amount || 0), 0);
+      const pendingMonthCount = monthOpBookings.filter((b: any) =>
+        !isRevenueBooking(b) && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
+      ).length;
 
       return {
         ...op,
@@ -1064,6 +1043,10 @@ export default function OperatorPanel() {
         percentToday,
         revenueToday,
         totalRevenue,
+        monthRevenue,
+        monthBookingsCount: monthOpBookings.length,
+        monthPaidCount: paidMonthOp.length,
+        pendingMonthCount,
         totalClients: opAllBookings.length
       };
     });
@@ -1071,6 +1054,11 @@ export default function OperatorPanel() {
     return {
       totalTodayClients,
       totalTodayRevenue,
+      totalMonthRevenue,
+      paidMonthCount: paidMonthBookings.length,
+      pendingMonthCount: pendingMonthBookings.length,
+      monthBookingsCount: monthBookings.length,
+      monthKey,
       operatorStats
     };
   }, [db, todayDate, realBookings]);
@@ -1212,7 +1200,7 @@ export default function OperatorPanel() {
 
   return (
     <div
-      className={`min-h-screen ${c.bg} ${c.text} py-8 px-4 max-w-xl mx-auto space-y-5 transition-colors duration-300 relative font-sans`}
+      className={`alef-staff min-h-screen ${c.bg} ${c.text} py-8 px-4 max-w-7xl mx-auto space-y-5 transition-colors duration-300 relative font-sans`}
       dir="rtl"
     >
       {toast && (
@@ -1446,7 +1434,7 @@ export default function OperatorPanel() {
 
                 <input
                   type="text"
-                  placeholder="sk_..."
+                  placeholder={db.salon_info?.has_tcart_api_key ? "کلید فعلی تنظیم شده؛ برای جایگزینی مقدار جدید وارد کنید" : "sk_..."}
                   value={tcartApiKeyInput}
                   onChange={(e) => setTcartApiKeyInput(e.target.value)}
                   className={`w-full ${c.input} border text-xs p-3 rounded-xl font-mono focus:outline-none`}
@@ -1460,7 +1448,7 @@ export default function OperatorPanel() {
 
                 <input
                   type="text"
-                  placeholder="توکن ربات بله"
+                  placeholder={db.salon_info?.has_bale_bot_token ? "توکن فعلی تنظیم شده؛ برای جایگزینی مقدار جدید وارد کنید" : "توکن ربات بله"}
                   value={baleBotTokenInput}
                   onChange={(e) => setBaleBotTokenInput(e.target.value)}
                   className={`w-full ${c.input} border text-xs p-3 rounded-xl font-mono focus:outline-none`}
@@ -1562,7 +1550,7 @@ export default function OperatorPanel() {
                   <div className="flex justify-between items-center text-xs">
                     <span className={c.muted}>توکن ربات بله:</span>
 
-                    {db.salon_info?.bale_bot_token ? (
+                    {db.salon_info?.has_bale_bot_token ? (
                       <span className="text-emerald-400">تنظیم شده</span>
                     ) : (
                       <span className="text-rose-400">تنظیم نشده</span>
@@ -1571,21 +1559,6 @@ export default function OperatorPanel() {
                 </div>
               );
             })()}
-
-            <div>
-              <label className={`text-xs font-bold ${c.muted} block mb-1.5`}>
-                رمز عبور مدیر کل برای تأیید عملیات:
-              </label>
-
-              <input
-                type="password"
-                value={testDeveloperPassword}
-                onChange={(e) => setTestDeveloperPassword(e.target.value)}
-                placeholder="رمز عبور مدیر کل"
-                autoComplete="current-password"
-                className={`w-full ${c.input} border text-xs p-3 rounded-xl font-mono focus:outline-none`}
-              />
-            </div>
 
             <button
               type="button"
@@ -1765,6 +1738,44 @@ export default function OperatorPanel() {
             )}
           </div>
 
+          <div className={`${c.card} border p-5 rounded-3xl space-y-4`}>
+            <div className="flex items-center justify-between gap-3 border-b border-slate-700/40 pb-3">
+              <div>
+                <h3 className="text-sm font-black flex items-center gap-2"><Wallet className="w-4 h-4 text-emerald-400"/> گزارش مالی تفکیکی ماه</h3>
+                <p className={`text-[10px] ${c.muted} mt-1`}>مبنای درآمد فقط پرداخت‌های تأییدشده است · نوبت تستی و لغوشده محاسبه نمی‌شود.</p>
+              </div>
+              <span className="text-[11px] font-mono text-emerald-400">{salonAnalytics.monthKey || '—'}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>درآمد قطعی</span><b className="block mt-1 text-sm text-emerald-400">{Number(salonAnalytics.totalMonthRevenue).toLocaleString('fa-IR')}</b><small className={c.muted}>تومان</small></div>
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>پرداخت موفق</span><b className="block mt-1 text-sm">{Number(salonAnalytics.paidMonthCount).toLocaleString('fa-IR')}</b><small className={c.muted}>نوبت</small></div>
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>در انتظار</span><b className="block mt-1 text-sm text-amber-400">{Number(salonAnalytics.pendingMonthCount).toLocaleString('fa-IR')}</b><small className={c.muted}>نوبت</small></div>
+              <div className={`${c.innerCard} border rounded-xl p-3`}><span className={`block text-[10px] ${c.muted}`}>کل رزروها</span><b className="block mt-1 text-sm">{Number(salonAnalytics.monthBookingsCount).toLocaleString('fa-IR')}</b><small className={c.muted}>نوبت</small></div>
+            </div>
+            <div className="space-y-2">
+              <h4 className="text-xs font-black">عملکرد هر آرایشگر</h4>
+              {salonAnalytics.operatorStats.map((stat: any) => (
+                <div key={stat.id} className={`${c.innerCard} border rounded-xl p-3 space-y-2`}>
+                  <div className="flex justify-between gap-3"><b className="text-xs">{stat.name}</b><b className="text-xs text-emerald-400">{Number(stat.monthRevenue).toLocaleString('fa-IR')} تومان</b></div>
+                  <div className={`grid grid-cols-3 gap-2 text-[10px] ${c.muted}`}>
+                    <span>{Number(stat.monthPaidCount).toLocaleString('fa-IR')} پرداخت</span>
+                    <span>{Number(stat.pendingMonthCount).toLocaleString('fa-IR')} در انتظار</span>
+                    <span>{Number(stat.monthBookingsCount).toLocaleString('fa-IR')} رزرو</span>
+                  </div>
+                  <div className="h-1.5 rounded-full bg-slate-950/70 overflow-hidden"><div className="h-full bg-emerald-500 rounded-full" style={{width:`${salonAnalytics.totalMonthRevenue ? Math.min(100,stat.monthRevenue/salonAnalytics.totalMonthRevenue*100) : 0}%`}}/></div>
+                </div>
+              ))}
+            </div>
+            <div className="space-y-2">
+              <h4 className="text-xs font-black">ریز تراکنش‌های پرداخت‌شده ماه</h4>
+              {realBookings.filter((b: any) => String(b.date || '').startsWith(salonAnalytics.monthKey) && String(b.payment_status || '').toUpperCase() === 'PAID' && !['CANCELLED','CANCELED'].includes(String(b.status || '').toUpperCase())).sort((a: any,b: any) => String(b.paid_at || b.created_at || '').localeCompare(String(a.paid_at || a.created_at || ''))).slice(0,20).map((b: any) => {
+                const barberName = (db.operators || []).find((x: any) => Number(x.id) === Number(b.operator_id))?.name || b.operator_name || '—';
+                return <div key={b.id} className="flex items-start justify-between gap-3 border-b border-slate-700/30 pb-2 text-[10px]"><div className="min-w-0"><b className="block">{barberName} · {b.customer_name || 'مشتری'}</b><span className={c.muted}>{b.date} · {b.start_time || '—'} · {(b.services || []).join('، ')}</span><span className={`block ${c.muted}`}>کد: {b.ref_id || b.id}</span></div><b className="shrink-0 text-emerald-400">{Number(b.amount || 0).toLocaleString('fa-IR')} تومان</b></div>;
+              })}
+              {salonAnalytics.paidMonthCount === 0 && <p className={`text-[11px] ${c.muted} text-center py-3`}>در این ماه پرداخت تأییدشده‌ای ثبت نشده است.</p>}
+            </div>
+          </div>
+
           <div className={`${c.card} border p-5 rounded-3xl space-y-3`}>
             <div className="flex justify-between items-center">
               <h3 className="text-xs font-black">
@@ -1833,15 +1844,8 @@ export default function OperatorPanel() {
           </div>
 
           {isDeveloper && (
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={handleResetAllBookings}
-                className="w-full py-2.5 bg-rose-600/15 border border-rose-500/30 hover:bg-rose-600/25 text-rose-400 font-bold text-xs rounded-2xl transition flex items-center justify-center gap-2"
-              >
-                <RotateCcw className="w-4 h-4" />
-                پاک‌سازی و ریست کلیه نوبت‌ها
-              </button>
+            <div className="rounded-2xl border border-amber-500/20 bg-amber-500/[0.06] px-3.5 py-3 text-[11px] leading-6 text-amber-300">
+              سوابق نوبت‌ها و پرداخت‌ها برای پیگیری و حسابرسی حفظ می‌شوند؛ لغو نوبت به‌صورت جداگانه انجام می‌شود و پاک‌سازی گروهی در دسترس نیست.
             </div>
           )}
         </div>

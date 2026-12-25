@@ -6,7 +6,7 @@ import {
   AlertCircle, CheckCircle2, Scissors, Timer, Info, Share2, Copy, 
   X, Sun, Moon, Phone, MapPin, CreditCard, Lock, Image as ImageIcon, Ban,
   Download, ArrowLeft, Smartphone, Share, PlusSquare, Search, AlertTriangle, Trash2, RefreshCw,
-  Globe, MessageCircle, Navigation, ExternalLink, MapPinned,
+  Globe, MessageCircle, Navigation, ExternalLink, MapPinned, Zap, ArrowUpRight, ArrowDown, ArrowUpLeft, Play,
 } from 'lucide-react';
 
 function InstagramSvg({ className = "w-4 h-4" }: { className?: string }) {
@@ -129,6 +129,8 @@ function PaymentTimer({ expiresAt, onExpire }: { expiresAt?: string; onExpire: (
 }
 
 export default function BookingPage() {
+  const [hasEntered, setHasEntered] = useState(true);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [shamsiDays, setShamsiDays] = useState<any[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
@@ -148,6 +150,7 @@ export default function BookingPage() {
   });
 
   const [operatorId, setOperatorId] = useState<number>(1);
+  const [bookingMode, setBookingMode] = useState<'specific' | 'first_available'>('specific');
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
   const [selectedStartTime, setSelectedStartTime] = useState<string | null>(null);
 
@@ -174,6 +177,8 @@ export default function BookingPage() {
   const [cancelSuccessData, setCancelSuccessData] = useState<any>(null);
 
   const [clientTheme, setClientTheme] = useState<'dark' | 'light'>('dark');
+  const [clientAccent, setClientAccent] = useState<'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'>('silver');
+  const [showThemePanel, setShowThemePanel] = useState(false);
   const [showInstallPrompt, setShowInstallPrompt] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
@@ -209,6 +214,23 @@ export default function BookingPage() {
       setTimeout(() => setIsRefreshing(false), 400);
     }
   };
+
+  useEffect(() => {
+    try {
+      const savedAccent = localStorage.getItem('alef_customer_accent');
+      const savedMode = localStorage.getItem('alef_customer_mode');
+      if (savedAccent && ['silver','gold','copper','emerald','ivory'].includes(savedAccent)) setClientAccent(savedAccent as any);
+      if (savedMode === 'dark' || savedMode === 'light') setClientTheme(savedMode);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem('alef_customer_accent', clientAccent); } catch {}
+  }, [clientAccent]);
+
+  useEffect(() => {
+    try { localStorage.setItem('alef_customer_mode', clientTheme); } catch {}
+  }, [clientTheme]);
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
@@ -329,14 +351,22 @@ export default function BookingPage() {
   }, [customInvoice]);
 
   useEffect(() => {
-    const opServices = (db.services || []).filter((s: any) => s.operator_id === operatorId);
-    if (opServices.length > 0) {
-      setSelectedServices([opServices[0].id]);
+    const opServices = (db.services || []).filter((s: any) => Number(s.operator_id) === Number(operatorId));
+    if (bookingMode === 'first_available' && selectedServices.length > 0) {
+      const previousTitles = (db.services || [])
+        .filter((s: any) => selectedServices.includes(s.id))
+        .map((s: any) => String(s.title || '').trim().toLocaleLowerCase());
+      const mappedServices = previousTitles.map((title: string) => opServices.find((s: any) => String(s.title || '').trim().toLocaleLowerCase() === title));
+      if (mappedServices.length && mappedServices.every(Boolean)) {
+        setSelectedServices(mappedServices.map((s: any) => s.id));
+      } else {
+        setSelectedServices(opServices.length ? [opServices[0].id] : []);
+      }
     } else {
-      setSelectedServices([]);
+      setSelectedServices(opServices.length ? [opServices[0].id] : []);
+      setSelectedStartTime(null);
     }
-    setSelectedStartTime(null);
-  }, [operatorId, db.services]);
+  }, [operatorId, db.services, bookingMode]);
 
   const toggleClientTheme = () => {
     const next = clientTheme === 'dark' ? 'light' : 'dark';
@@ -385,7 +415,68 @@ export default function BookingPage() {
   const salonAddress = salon.address || '';
   const salonMapUrl = salon.map_url || salon.google_maps_url || '';
 
-  const currentOpServices = (db.services || []).filter((s: any) => s.operator_id === operatorId);
+  const currentOpServices = (db.services || []).filter((s: any) => Number(s.operator_id) === Number(operatorId));
+  const selectedServiceTitles = currentOpServices
+    .filter((s: any) => selectedServices.includes(s.id))
+    .map((s: any) => String(s.title || '').trim())
+    .filter(Boolean);
+
+  // پیشنهاد صندلی خالی بین تمام آرایشگرها؛ محاسبه بر اساس شیفت، تعطیلی،
+  // مدت واقعی خدمات، حداقل زمان رزرو و نوبت‌های فعال هر آرایشگر انجام می‌شود.
+  const firstAvailableOptions = (() => {
+    if (!selectedServiceTitles.length || !selectedDate) return [];
+    const options: any[] = [];
+    const today = shamsiDays[0]?.date;
+    const datesToCheck = shamsiDays.map((day: any) => day.date);
+    for (const barber of availableBarbers) {
+      const barberServices = (db.services || []).filter((s: any) => Number(s.operator_id) === Number(barber.id));
+      const matchedServices = selectedServiceTitles.map((title: string) =>
+        barberServices.find((s: any) => String(s.title || '').trim().toLocaleLowerCase() === title.toLocaleLowerCase())
+      );
+      if (!matchedServices.length || matchedServices.some((s: any) => !s)) continue;
+      const duration = matchedServices.reduce((sum: number, s: any) => sum + Number(s.duration || 30), 0);
+      const price = matchedServices.reduce((sum: number, s: any) => sum + Number(s.price || 0), 0);
+      for (const candidateDate of datesToCheck) {
+      const isOff = (db.off_days || []).some((d: any) => Number(d.operator_id) === Number(barber.id) && d.date === candidateDate);
+      if (isOff) continue;
+      const intervals = (db.intervals || []).filter((it: any) => Number(it.operator_id) === Number(barber.id) && it.date === candidateDate);
+      const bookings = (db.bookings || []).filter((b: any) => {
+        if (Number(b.operator_id) !== Number(barber.id) || b.date !== candidateDate || b.is_test) return false;
+        if (['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())) return false;
+        const created = new Date(b.created_at || 0).getTime();
+        const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 10 * 60 * 1000;
+        return !expiredPending;
+      });
+      const minAdvance = Number(barber.min_advance_hours || 0) * 60;
+      for (const interval of intervals) {
+        const shiftStart = timeToMins(interval.start_time);
+        const shiftEnd = timeToMins(interval.end_time);
+        for (let start = shiftStart; start + duration <= shiftEnd; start += 30) {
+          if (candidateDate === today && currentTotalMins > 0 && start <= currentTotalMins + minAdvance) continue;
+          const end = start + duration;
+          const conflict = bookings.some((b: any) => {
+            const bStart = timeToMins(b.start_time);
+            const bEnd = timeToMins(b.end_time);
+            return start < bEnd && bStart < end;
+          });
+          if (conflict) continue;
+          options.push({
+            operator: barber,
+            date: candidateDate,
+            services: matchedServices,
+            duration,
+            price,
+            time: minsToTime(start),
+            endTime: minsToTime(end)
+          });
+        }
+      }
+      }
+    }
+    return options.sort((a: any, b: any) =>
+      a.date.localeCompare(b.date) || a.time.localeCompare(b.time) || a.price - b.price || String(a.operator.name).localeCompare(String(b.operator.name), 'fa')
+    );
+  })();
   const activeServiceObjects = currentOpServices.filter((s: any) => selectedServices.includes(s.id));
   const totalDuration = activeServiceObjects.reduce((sum: number, s: any) => sum + Number(s.duration || 30), 0);
   const subtotalPrice = activeServiceObjects.reduce((sum: number, s: any) => sum + Number(s.price || 0), 0);
@@ -409,7 +500,7 @@ export default function BookingPage() {
   const barberMinAdvanceHours = Number(currentOp?.min_advance_hours) || 0;
   const barberMinAdvanceMins = barberMinAdvanceHours * 60;
 
-  const availableStartSlots: { time: string; available: boolean; tooClose?: boolean }[] = [];
+  const availableStartSlots: { time: string; available: boolean; tooClose?: boolean; tooLate?: boolean }[] = [];
   if (!isSelectedDateOff) {
     opIntervalsForDay.forEach((interval: any) => {
       const startM = timeToMins(interval.start_time);
@@ -427,6 +518,7 @@ export default function BookingPage() {
 
         if (availableStartSlots.some(s => s.time === timeStr)) continue;
 
+        const doesNotFitShift = candidateStart + totalDuration > endM;
         let hasConflict = false;
         for (const b of dayBookings) {
           const bStart = timeToMins(b.start_time);
@@ -439,8 +531,9 @@ export default function BookingPage() {
 
         availableStartSlots.push({
           time: timeStr,
-          available: !hasConflict && !isTooClose,
-          tooClose: isTooClose
+          available: !hasConflict && !isTooClose && !doesNotFitShift,
+          tooClose: isTooClose,
+          tooLate: doesNotFitShift
         });
       }
     });
@@ -451,8 +544,10 @@ export default function BookingPage() {
     if (selectedServices.includes(srvId)) {
       if (selectedServices.length === 1) return;
       setSelectedServices(selectedServices.filter(id => id !== srvId));
+      setSelectedStartTime('');
     } else {
       setSelectedServices([...selectedServices, srvId]);
+      setSelectedStartTime('');
     }
     setSelectedStartTime(null);
   };
@@ -752,10 +847,37 @@ export default function BookingPage() {
   const currentOpPortfolios = (db.portfolios || []).filter((p: any) => p.operator_id === operatorId);
 
   return (
-    <main className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
+    <main data-accent={clientAccent} className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
+
       <style jsx global>{`
         .booking-page { isolation:isolate; }
         .booking-page .booking-shell { position:relative; overflow:hidden; border-color:rgba(245,190,70,.18); box-shadow:0 24px 90px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.06); }
+        .booking-page .alef-hero { position:relative; padding:1.15rem 1rem 1.4rem; border-radius:1.5rem; background:radial-gradient(ellipse at 50% 0%,rgba(214,173,104,.13),transparent 72%),linear-gradient(135deg,rgba(255,255,255,.025),transparent 65%); }
+        .booking-page .alef-hero h1 { letter-spacing:-.045em; text-wrap:balance; }
+        .booking-page .alef-barber-visual { min-height:310px; position:relative; isolation:isolate; overflow:hidden; border:1px solid rgba(203,213,225,.2); border-radius:1.6rem; background:radial-gradient(ellipse at 50% 42%,rgba(148,163,184,.22),transparent 36%),radial-gradient(ellipse at 85% 15%,rgba(192,163,111,.16),transparent 35%),linear-gradient(145deg,#202833 0%,#10151d 52%,#090c12 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 25px 70px rgba(0,0,0,.32); }
+        .booking-page .alef-visual-grid { position:absolute; inset:0; opacity:.2; background-image:linear-gradient(rgba(203,213,225,.14) 1px,transparent 1px),linear-gradient(90deg,rgba(203,213,225,.14) 1px,transparent 1px); background-size:34px 34px; mask-image:linear-gradient(135deg,#000,transparent 78%); }
+        .booking-page .alef-visual-orbit { position:absolute; width:240px; height:240px; border:1px solid rgba(203,213,225,.17); border-radius:50%; left:50%; top:43%; transform:translate(-50%,-50%); }
+        .booking-page .alef-visual-orbit-one { width:290px;height:290px;border-style:dashed;animation:alef-orbit 36s linear infinite; }
+        .booking-page .alef-visual-orbit-two { width:210px;height:210px;border-color:rgba(207,177,127,.25); }
+        .booking-page .alef-chair-emblem { position:absolute; left:50%; top:43%; transform:translate(-50%,-50%); width:150px;height:150px; display:grid;place-items:center; }
+        .booking-page .alef-chair-ring { width:126px;height:126px;border-radius:38px;border:1px solid rgba(226,232,240,.3);background:linear-gradient(145deg,rgba(226,232,240,.15),rgba(15,23,42,.35));box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px rgba(255,255,255,.18);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;transform:rotate(-8deg);color:#d7e0eb; }
+        .booking-page .alef-chair-ring span { font-size:30px;font-weight:900;letter-spacing:.18em;padding-left:.18em;color:#d7e0eb; }
+        .booking-page .alef-chair-scissors { color:#c8a46d; }
+        .booking-page .alef-chair-base { position:absolute;bottom:0;width:58px;height:18px;border-top:2px solid rgba(203,213,225,.6);border-bottom:2px solid rgba(203,213,225,.3); }
+        .booking-page .alef-visual-side-label { position:absolute;top:24px;left:22px;writing-mode:vertical-rl;letter-spacing:.24em;font-size:8px;color:rgba(226,232,240,.55); }
+        .booking-page .alef-barber-visual .alef-image-caption { position:absolute;right:22px;bottom:20px;display:flex;flex-direction:column;gap:5px;color:#e2e8f0; }
+        .booking-page .alef-barber-visual .alef-image-caption span {font-size:8px;letter-spacing:.2em;color:#c8a46d;}
+        .booking-page .alef-barber-visual .alef-image-caption b {font-size:14px;}
+        .booking-page .alef-barber-visual .alef-image-index {position:absolute;left:22px;bottom:22px;color:#cbd5e1;font:11px ui-monospace,monospace;display:flex;align-items:center;gap:8px;}
+        .booking-page .alef-barber-visual .alef-image-index i {width:24px;height:1px;background:#c8a46d;}
+        @keyframes alef-orbit { to { transform:translate(-50%,-50%) rotate(360deg); } }
+
+        .booking-page .booking-shell > div:has(> label) { padding:1rem; border:1px solid rgba(148,163,184,.13); border-radius:1.35rem; background:linear-gradient(145deg,rgba(255,255,255,.035),rgba(255,255,255,.012)); box-shadow:0 10px 28px rgba(0,0,0,.10); }
+        .booking-page.theme-light .booking-shell > div:has(> label) { background:linear-gradient(145deg,#fff,#f8f9fc); border-color:#e8ebf2; box-shadow:0 10px 28px rgba(31,41,65,.045); }
+        .booking-page .booking-shell input:not([type=checkbox]):not([type=radio]), .booking-page .booking-shell select, .booking-page .booking-shell textarea { border-radius: .9rem; min-height:2.7rem; }
+        .booking-page .booking-shell button:not(:disabled):hover { filter:brightness(1.08); }
+        .booking-page .booking-shell button:disabled { cursor:not-allowed; }
+        .booking-page .alef-hero button { backdrop-filter:blur(12px); }
         .booking-page .booking-shell:before { content:""; position:absolute; inset:0 0 auto; height:2px; background:linear-gradient(90deg,transparent,#f5c451,#ec4899,#8b5cf6,transparent); opacity:.85; pointer-events:none; }
         .booking-page .booking-shell > * { position:relative; }
         .booking-page .booking-shell [class~="text-[10px]"] { font-size:9px!important; }
@@ -1012,7 +1134,7 @@ export default function BookingPage() {
               <div className="space-y-4 text-center">
                 <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto" />
                 <h3 className="text-sm font-black">نوبت با موفقیت لغو شد</h3>
-                <p className="text-xs text-slate-300">برای پیگیری وجه با آرایشگر تماس بگیرید: <br/><br/><span className="font-mono text-emerald-400">{cancelSuccessData.operator_phone}</span></p>
+                <p className="text-xs leading-7 text-slate-300">{cancelSuccessData.refund_status === 'PENDING_MANUAL_REVIEW' ? 'نوبت لغو شد؛ بازپرداخت وجه به‌صورت خودکار انجام نشده است. برای بررسی و پیگیری بازپرداخت با سالن تماس بگیرید.' : 'نوبت لغو شد.'}<br/><br/><span className="font-mono text-emerald-400">{cancelSuccessData.operator_phone}</span></p>
                 <button onClick={() => { setShowCancelModal(false); setCancelSuccessData(null); setCancelRefInput(''); }} className="w-full py-2.5 bg-slate-800 text-slate-200 hover:bg-slate-700 rounded-xl text-xs font-bold transition">بستن</button>
               </div>
             )}
@@ -1020,9 +1142,84 @@ export default function BookingPage() {
         </div>
       )}
 
+      {showThemePanel && (
+        <div className="alef-theme-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowThemePanel(false); }}>
+          <section className="alef-theme-dialog" role="dialog" aria-modal="true" aria-labelledby="alef-theme-title">
+            <div className="alef-theme-dialog-head">
+              <div><span className="alef-theme-kicker">YOUR PERSONAL EXPERIENCE</span><h2 id="alef-theme-title">ظاهر دلخواه شما</h2><p>این انتخاب فقط برای شما ذخیره می‌شود.</p></div>
+              <button type="button" className="alef-theme-close" onClick={() => setShowThemePanel(false)} aria-label="بستن"><X size={19}/></button>
+            </div>
+            <div className="alef-theme-options">
+              {([{id:'silver',label:'نقره‌ای',sub:'Midnight Silver',color:'#CBD5E1'},{id:'gold',label:'طلایی',sub:'Obsidian Gold',color:'#C8A46D'},{id:'copper',label:'مسی',sub:'Copper Atelier',color:'#B86B43'},{id:'emerald',label:'زمردی',sub:'Emerald Club',color:'#9EBD8B'},{id:'ivory',label:'روشن',sub:'Ivory Editorial',color:'#E7DCC7'}] as const).map((theme) => (
+                <button key={theme.id} type="button" className={`alef-theme-option ${clientAccent === theme.id ? 'is-active' : ''}`} onClick={() => setClientAccent(theme.id)}>
+                  <i style={{background:theme.color}}/><span><b>{theme.label}</b><small>{theme.sub}</small></span>{clientAccent === theme.id && <CheckCircle2 size={18}/>}
+                </button>
+              ))}
+            </div>
+            <div className="alef-theme-mode"><span>حالت نمایش</span><div><button type="button" className={clientTheme === 'dark' ? 'active' : ''} onClick={() => setClientTheme('dark')}><Moon size={15}/> تاریک</button><button type="button" className={clientTheme === 'light' ? 'active' : ''} onClick={() => setClientTheme('light')}><Sun size={15}/> روشن</button></div></div>
+            <div className="alef-theme-dialog-actions"><button type="button" className="alef-theme-reset" onClick={() => { setClientAccent('silver'); setClientTheme('dark'); }}>بازگشت به پیش‌فرض</button><button type="button" className="alef-theme-save" onClick={() => setShowThemePanel(false)}>اعمال ظاهر</button></div>
+          </section>
+        </div>
+      )}
+
+      <section id="top" className="alef-platform alef-simple-header" aria-label="الف باربر">
+        <header className="alef-platform-nav">
+          <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">الف</span><span><b>{salon.name || 'الف باربر'}</b><small>STUDIO · رزرو آنلاین</small></span></a>
+          <nav className="alef-desktop-links" aria-label="ناوبری اصلی">
+            <a href="#services">خدمات</a><a href="#team">آرایشگران</a><a href="#gallery">نمونه‌کارها</a><a href="#about">درباره ما</a>
+          </nav>
+          <div className="alef-header-actions">
+            <button type="button" className="alef-theme-toggle alef-theme-open" onClick={() => setShowThemePanel(true)} aria-label="تنظیم ظاهر صفحه"><Sparkles size={16}/><span>ظاهر</span></button>
+            <button type="button" className="alef-theme-toggle" onClick={toggleClientTheme} aria-label={isDark ? 'فعال‌کردن تم روشن' : 'فعال‌کردن تم تیره'}>
+              {isDark ? <Sun size={17}/> : <Moon size={17}/>}<span>{isDark ? 'روشن' : 'تیره'}</span>
+            </button>
+            <a className="alef-nav-cta" href="#booking-start">رزرو نوبت <ArrowUpLeft size={16}/></a>
+          </div>
+        </header>
+      </section>
+      <section className="alef-editorial-hero" aria-labelledby="alef-hero-title">
+        <div className="alef-hero-copy">
+          <span className="alef-eyebrow"><i/> تجربه‌ای دقیق، آرام و شخصی</span>
+          <h1 id="alef-hero-title">استایل شما،<br/><em>امضای شماست.</em></h1>
+          <p>{salon.tagline || 'در استودیوی الف، جزئیات با دقت انتخاب می‌شوند؛ از مشاوره تا آخرین لمس استایل.'}</p>
+          <div className="alef-hero-actions">
+            <a href="#booking-start" className="alef-primary-cta">انتخاب زمان و رزرو <ArrowUpLeft size={17}/></a>
+            <a href="#gallery" className="alef-text-link">دیدن نمونه‌کارها <ArrowLeft size={15}/></a>
+          </div>
+          <div className="alef-hero-meta"><span><b>{availableBarbers.length.toLocaleString('fa-IR')}</b> متخصص فعال</span><i/><span><b>{(db.services || []).length.toLocaleString('fa-IR')}</b> خدمت قابل رزرو</span><i/><span>رزرو آنلاین، بدون تماس</span></div>
+        </div>
+        <div className="alef-hero-visual alef-barber-visual" aria-label="هویت بصری استودیوی پیرایش مردانه الف">
+          <div className="alef-visual-grid" aria-hidden="true"/>
+          <div className="alef-visual-orbit alef-visual-orbit-one" aria-hidden="true"/>
+          <div className="alef-visual-orbit alef-visual-orbit-two" aria-hidden="true"/>
+          <div className="alef-chair-emblem"><div className="alef-chair-ring"><Scissors className="alef-chair-scissors" size={30}/><span>AB</span></div><div className="alef-chair-base"/></div>
+          <div className="alef-visual-side-label">GROOMING · CRAFT · DETAIL</div>
+          <div className="alef-image-caption"><span>THE ALEF EXPERIENCE</span><b>استایل مردانه؛ با امضای شما</b></div>
+          <div className="alef-image-index">01 <i/> 03</div>
+        </div>
+      </section>
+      <div className="alef-trust-strip" aria-label="ویژگی‌های خدمات">
+        <span><b>01</b> انتخاب آزادانه خدمات</span><span><b>02</b> مشاهده زمان‌های خالی</span><span><b>03</b> تأیید و پیگیری آنلاین</span><span><b>04</b> یادآوری از طریق بله</span>
+      </div>
+
+      {showWelcome && (
+        <div className="alef-welcome-backdrop" role="dialog" aria-modal="true" aria-labelledby="alef-welcome-title">
+          <div className="alef-welcome-card">
+            <div className="alef-welcome-mark">الف</div>
+            <span className="alef-welcome-overline">ALEF BARBER STUDIO</span>
+            <h2 id="alef-welcome-title">خوش آمدید</h2>
+            <p>برای انتخاب آرایشگر، خدمات و زمان دلخواهتان، نوبت خود را به‌سادگی ثبت کنید.</p>
+            <button type="button" className="alef-welcome-primary" onClick={() => { setShowWelcome(false); setTimeout(() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>
+              شروع نوبت‌دهی <ArrowUpLeft size={17}/>
+            </button>
+            <button type="button" className="alef-welcome-secondary" onClick={() => setShowWelcome(false)}>فعلاً فقط مشاهده می‌کنم</button>
+          </div>
+        </div>
+      )}
+
       {/* فرم اصلی رزرو */}
-      <div className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
-        <div className={`space-y-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} pb-5`}>
+      <div id="booking-start" className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
+        <div className={`alef-hero space-y-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} pb-5`}>
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
               <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-black bg-blue-500/10 text-blue-500 border border-blue-500/20">
@@ -1062,13 +1259,57 @@ export default function BookingPage() {
         </div>
 
         {/* انتخاب آرایشگر */}
-        <div className="space-y-2.5">
+        <div id="team" className="space-y-2.5 alef-section-block">
           <label className={`text-xs font-bold ${c.text} flex items-center gap-1.5`}><User className="w-4 h-4 text-blue-500" /> انتخاب آرایشگر:</label>
+          <button
+            type="button"
+            onClick={() => { setBookingMode('first_available'); setSelectedStartTime(null); setAppliedDiscount(null); setDiscountMsg(null); }}
+            className={`w-full rounded-2xl border p-4 text-right transition flex items-center justify-between gap-3 ${bookingMode === 'first_available' ? 'bg-slate-700/70 border-slate-300 text-white ring-2 ring-slate-300/30' : `${c.innerCard} ${c.text}`}`}
+          >
+            <span className="flex items-center gap-3">
+              <span className="w-10 h-10 rounded-xl bg-slate-300/15 flex items-center justify-center"><Zap className="w-5 h-5 text-slate-300" /></span>
+              <span><b className="block text-sm">اولین صندلی خالی</b><small className={`block mt-1 text-[10px] ${c.muted}`}>اگر آرایشگر خاصی مدنظرت نیست، نزدیک‌ترین نوبت آزاد را پیدا می‌کنیم.</small></span>
+            </span>
+            {bookingMode === 'first_available' && <CheckCircle2 className="w-5 h-5 text-emerald-400" />}
+          </button>
+          {bookingMode === 'first_available' && (
+            <div className={`rounded-2xl border p-3 space-y-2 ${c.innerCard}`}>
+              <div className="flex items-center justify-between gap-2">
+                <b className={`text-xs ${c.text}`}>نزدیک‌ترین زمان‌های آزاد در ۷ روز آینده</b>
+                <span className={`text-[10px] ${c.muted}`}>{firstAvailableOptions.length} گزینه</span>
+              </div>
+              {selectedServiceTitles.length === 0 ? (
+                <p className={`text-[11px] ${c.muted}`}>ابتدا حداقل یک خدمت انتخاب کن تا زمان‌های مناسب همه آرایشگرها بررسی شود.</p>
+              ) : firstAvailableOptions.length === 0 ? (
+                <p className="text-[11px] text-amber-400">برای این خدمات در این روز زمان آزادی پیدا نشد؛ روز دیگری را انتخاب کن یا خدمات را تغییر بده.</p>
+              ) : (
+                <div className="space-y-2">
+                  {firstAvailableOptions.slice(0, 5).map((option: any, index: number) => (
+                    <button
+                      key={`${option.operator.id}-${option.time}`}
+                      type="button"
+                      onClick={() => {
+                        setBookingMode('first_available');
+                        setSelectedDate(option.date);
+                        setOperatorId(option.operator.id);
+                        setSelectedServices(option.services.map((service: any) => service.id));
+                        setSelectedStartTime(option.time);
+                      }}
+                      className={`w-full rounded-xl border p-3 text-right flex items-center justify-between gap-3 transition ${Number(operatorId) === Number(option.operator.id) && selectedStartTime === option.time ? 'border-emerald-400 bg-emerald-500/10' : 'border-white/10 bg-black/5 hover:border-slate-400/60'}`}
+                    >
+                      <span className="min-w-0"><b className={`block text-xs ${c.text}`}>{index === 0 ? 'نزدیک‌ترین نوبت' : 'زمان آزاد'} · {option.operator.name}</b><small className={`block mt-1 text-[10px] ${c.muted}`}>{option.date} · {option.time} تا {option.endTime} · {formatDuration(option.duration)}</small></span>
+                      <span className="shrink-0 text-left"><b className={`block text-xs ${c.text}`}>{Number(option.price).toLocaleString('fa-IR')}</b><small className={`text-[9px] ${c.muted}`}>تومان</small></span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {availableBarbers.map((op: any) => {
               const isSelected = operatorId === op.id;
               return (
-                <button key={op.id} type="button" onClick={() => setOperatorId(op.id)} className={`p-4 rounded-2xl border text-right transition flex justify-between items-center ${isSelected ? c.buttonSelected : `${c.innerCard} ${c.text}`}`}>
+                <button key={op.id} type="button" onClick={() => { setBookingMode('specific'); setSelectedStartTime(null); setOperatorId(op.id); }} className={`p-4 rounded-2xl border text-right transition flex justify-between items-center ${isSelected && bookingMode === 'specific' ? c.buttonSelected : `${c.innerCard} ${c.text}`}`}>
                   <div><span className="text-sm font-black block">{op.name}</span></div>
                   <div className={`w-3.5 h-3.5 rounded-full ${isSelected ? 'bg-white shadow' : 'bg-slate-400'}`}></div>
                 </button>
@@ -1078,7 +1319,7 @@ export default function BookingPage() {
         </div>
 
         {/* بخش نمونه‌کارهای اختصاصی همان آرایشگر */}
-        <div className="space-y-2.5">
+        <div id="gallery" className="space-y-2.5 alef-section-block">
           <label className={`text-xs font-bold ${c.text} flex items-center gap-1.5`}>
             <ImageIcon className="w-4 h-4 text-purple-500" /> نمونه‌کارهای تخصصی {currentOp?.name}:
           </label>
@@ -1101,7 +1342,7 @@ export default function BookingPage() {
         </div>
 
         {/* خدمات */}
-        <div className={`${c.innerCard} border rounded-2xl p-4 sm:p-5 space-y-3`}>
+        <div id="services" className={`alef-services-panel ${c.innerCard} border rounded-2xl p-4 sm:p-5 space-y-3`}>
           <div className="flex justify-between items-center">
             <label className="text-xs font-bold flex items-center gap-1.5"><Scissors className="w-4 h-4 text-purple-500" /> خدمات اختصاصی:</label>
             <span className="text-[11px] bg-purple-500/15 text-purple-500 border border-purple-500/30 px-2.5 py-0.5 rounded-full font-bold">مجموع: {formatDuration(totalDuration)}</span>
@@ -1174,7 +1415,7 @@ export default function BookingPage() {
                   >
                     <span className="font-mono text-sm">{slot.time}</span>
                     <span className="text-[9px] mt-0.5 opacity-90">
-                      {slot.tooClose ? `کمتر از ${barberMinAdvanceHours} ساعت` : !slot.available ? 'رزرو شده' : 'قابل رزرو'}
+                      {slot.tooClose ? `کمتر از ${barberMinAdvanceHours} ساعت` : slot.tooLate ? 'مدت خدمت در شیفت جا نمی‌شود' : !slot.available ? 'رزرو شده' : 'قابل رزرو'}
                     </span>
                   </button>
                 );
@@ -1256,6 +1497,20 @@ export default function BookingPage() {
           </form>
         )}
 
+        <section id="about" className="alef-about-panel">
+          <div><span className="alef-eyebrow"><i/> THE ALEF STANDARD</span><h2>وقت شما ارزشمند است.<br/><em>رزرو هم باید همین‌قدر ساده باشد.</em></h2></div>
+          <p>خدمات و زمان‌های در دسترس را شفاف ببینید، چند خدمت را با هم انتخاب کنید و بدون تماس تلفنی درخواست نوبت خود را ثبت کنید. وضعیت پرداخت و تأیید نهایی نیز در همین صفحه قابل پیگیری است.</p>
+        </section>
+        <section className="alef-membership-strip">
+          <div><span>THE LITTLE DETAILS MATTER</span><h2>یک قرار برای رسیدگی به خودتان.</h2><p>با انتخاب زمان مناسب، باقی روز را با خیال راحت برنامه‌ریزی کنید.</p></div>
+          <a href="#booking-start">رزرو تجربه الف <ArrowUpLeft size={17}/></a>
+        </section>
+        <section id="reviews" className="alef-review-note">
+          <span className="alef-eyebrow"><i/> A BETTER BOOKING EXPERIENCE</span>
+          <h2>از انتخاب تا تأیید،<br/><em>همه‌چیز روشن و قابل پیگیری.</em></h2>
+          <div className="alef-review-points"><span><CheckCircle2/> زمان‌های واقعی ثبت‌شده توسط سالن</span><span><CheckCircle2/> محاسبه شفاف هزینه و مدت خدمات</span><span><CheckCircle2/> رسید و کد پیگیری پس از تأیید پرداخت</span></div>
+        </section>
+
         {/* بخش ارتباطی جمع‌وجور؛ کارت‌ها در هر دو تم کنتراست مستقل و ثابت دارند */}
         <section className={`pt-6 sm:pt-7 mt-2 border-t ${isDark ? 'border-white/10' : 'border-slate-200'} space-y-4`}>
           <div className="text-center space-y-1.5">
@@ -1311,6 +1566,10 @@ export default function BookingPage() {
             طراحی و توسعه: امیرمحمد صالحی · <a href="tel:09336616658" dir="ltr" className="hover:text-amber-500 transition-colors">09336616658</a>
           </div>
         </section>
+      </div>
+      <div className="alef-mobile-booking-bar">
+        <div><small>زمان مناسب خود را انتخاب کنید</small><b>رزرو آنلاین الف</b></div>
+        <a href="#booking-start">شروع رزرو <ArrowUpLeft size={16}/></a>
       </div>
 
     </main>
