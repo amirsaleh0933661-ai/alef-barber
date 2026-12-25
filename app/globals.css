@@ -59,3 +59,24 @@ input, select, textarea { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+/* Alef Barber — shared polished surfaces for customer and staff screens. */
+:root {
+  --alef-gold-soft: rgba(214, 173, 104, .16);
+  --alef-shadow: 0 18px 50px rgba(0, 0, 0, .18);
+}
+button, a, input, select, textarea { transition-timing-function: cubic-bezier(.2,.8,.2,1); }
+button:focus-visible, a:focus-visible { outline-offset: 3px; }
+input, select, textarea {
+  border-color: rgba(148, 163, 184, .22);
+  transition: border-color .2s ease, box-shadow .2s ease, background-color .2s ease;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: rgba(214, 173, 104, .72);
+  box-shadow: 0 0 0 3px rgba(214, 173, 104, .12);
+}
+::placeholder { color: rgba(148, 163, 184, .72); }
+@media (max-width: 640px) {
+  .booking-page { padding-top: 1rem !important; }
+  .booking-page .booking-shell { padding: 1rem !important; }
+  .booking-page .alef-hero { padding-inline: .5rem; }
+}
