@@ -1404,7 +1404,7 @@ export default function BookingPage() {
           )}
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             {availableBarbers.map((op: any) => {
-              const isSelected = operatorId === op.id;
+              const isSelected = hasSelectedBarber && operatorId === op.id;
               return (
                 <button key={op.id} type="button" onClick={() => { setBookingMode('specific'); setSelectedStartTime(null); setOperatorId(op.id); setHasSelectedBarber(true); }} className={`p-4 rounded-2xl border text-right transition flex justify-between items-center ${isSelected && bookingMode === 'specific' ? c.buttonSelected : `${c.innerCard} ${c.text}`}`}>
                   <div><span className="text-sm font-black block">{op.name}</span></div>
