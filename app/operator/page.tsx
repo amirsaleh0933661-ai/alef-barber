@@ -76,7 +76,7 @@ export default function OperatorPanel() {
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
-  const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [theme] = useState<ThemeMode>('dark');
 
   const [activeTab, setActiveTab] = useState<
     'salon_stats' | 'payment_gateways' | 'barbers_mgr' | 'salon_settings' | 'my_panel'
@@ -217,9 +217,6 @@ export default function OperatorPanel() {
         setBaleBotTokenInput('');
       }
 
-      if (data.current_theme === 'light' || data.current_theme === 'dark') {
-        setTheme(data.current_theme);
-      }
     } catch {
       console.error('خطا در دریافت اطلاعات');
     }
@@ -262,8 +259,6 @@ export default function OperatorPanel() {
         setOperator(null);
       });
 
-    const savedTheme = localStorage.getItem('op_theme') as ThemeMode;
-    if (savedTheme === 'light' || savedTheme === 'dark') setTheme(savedTheme);
   }, []);
 
   useEffect(() => {
@@ -284,28 +279,6 @@ export default function OperatorPanel() {
     }
   }, [db.operators]);
 
-  const changeTheme = async (newTheme: ThemeMode) => {
-    setTheme(newTheme);
-    localStorage.setItem('op_theme', newTheme);
-
-    showToast(
-      `تم ${newTheme === 'dark' ? 'مشکی' : 'سفید'} انتخاب شد.`,
-      'success'
-    );
-
-    try {
-      await fetch('/api/booking', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'set_theme',
-          theme: newTheme
-        })
-      });
-    } catch {
-      showToast('خطا در تغییر تم روی سرور', 'error');
-    }
-  };
 
   const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
@@ -1307,23 +1280,7 @@ export default function OperatorPanel() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            onClick={() => changeTheme(isDark ? 'light' : 'dark')}
-            className={`p-2.5 rounded-2xl border transition flex items-center gap-1.5 text-xs font-bold ${
-              isDark
-                ? 'bg-slate-800 border-slate-700 text-amber-400'
-                : 'bg-slate-100 border-slate-300 text-slate-700'
-            }`}
-            title="تغییر تم"
-          >
-            {isDark
-              ? <Sun className="w-4 h-4" />
-              : <Moon className="w-4 h-4" />}
-
-            <span className="text-[11px]">
-              {isDark ? 'سفید' : 'مشکی'}
-            </span>
-          </button>
+          <span className="rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[10px] font-bold text-slate-400">حالت ثابت · مشکی</span>
 
           <button
             onClick={handleLogout}
