@@ -860,7 +860,9 @@ export async function POST(req: Request) {
         phone,
         instagram,
         min_advance_hours,
-        bale_chat_id
+        bale_chat_id,
+        theme_accent,
+        theme_mode
       } = body;
 
       const op = (db.operators || []).find(
