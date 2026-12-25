@@ -191,7 +191,8 @@ function actorFor(db: Obj, senderId: string): { role: Role; operator?: Obj } {
 function keyboard(role: Role) {
   const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
   if (role === 'owner') return { inline_keyboard: [
-    [{ text: '📊 آمار کل سالن', callback_data: 'owner:stats' }, { text: '📅 همه نوبت‌ها', callback_data: 'owner:bookings' }],
+    [{ text: '📊 آمار کل سالن', callback_data: 'owner:stats' }, { text: '💰 گزارش درآمد تفکیکی', callback_data: 'owner:revenue' }],
+    [{ text: '📅 همه نوبت‌ها', callback_data: 'owner:bookings' }],
     [{ text: '👥 مدیریت آرایشگران', callback_data: 'owner:staff' }, { text: '✂️ خدمات سالن', callback_data: 'owner:services' }],
     [{ text: '🕒 شیفت‌ها و تعطیلات', callback_data: 'owner:shifts' }, { text: '🎟 تخفیف‌ها', callback_data: 'owner:discounts' }],
     [{ text: '🖼 نمونه‌کارها', callback_data: 'owner:portfolio' }, { text: '💳 وضعیت پرداخت‌ها', callback_data: 'owner:payments' }],
@@ -379,6 +380,26 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
     if (!isOwner) return send(token, chat, '⛔ این بخش فقط برای مدیر کل است.');
     const part = data.split(':')[1];
     if (part === 'stats') { const all = db.bookings || []; const paidRows = all.filter(paid); const revenue = paidRows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0); return send(token, chat, `📊 گزارش کل سالن\n\n👥 آرایشگران: ${barberList(db).length}\n📅 کل نوبت‌ها: ${all.length}\n✅ پرداخت‌شده: ${paidRows.length}\n🕓 در انتظار پرداخت: ${all.length - paidRows.length}\n💰 مجموع پرداخت موفق: ${toman(revenue)}`, keyboard(role)); }
+    if (part === 'revenue') {
+      const month = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit' }).format(new Date()).replace(/[^0-9/]/g, '').replace('/', '/');
+      const all = (db.bookings || []).filter((b: Obj) => !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()));
+      const paidRows = all.filter(paid);
+      const monthRows = paidRows.filter((b: Obj) => String(b.date || '').startsWith(month));
+      const total = (rows: Obj[]) => rows.reduce((sum: number, b: Obj) => sum + Number(b.amount || 0), 0);
+      const staff = barberList(db).map((person: Obj) => {
+        const rows = monthRows.filter((b: Obj) => Number(b.operator_id) === Number(person.id));
+        const pending = all.filter((b: Obj) => Number(b.operator_id) === Number(person.id) && !paid(b));
+        return { name: person.name, count: rows.length, amount: total(rows), pending: pending.length };
+      }).sort((a: any, b: any) => b.amount - a.amount);
+      const details = monthRows.slice().sort((a: Obj, b: Obj) => String(b.paid_at || b.created_at || '').localeCompare(String(a.paid_at || a.created_at || ''))).slice(0, 12);
+      const staffText = staff.map((x: any) => `• ${x.name}: ${toman(x.amount)} | ${x.count} پرداخت موفق | ${x.pending} در انتظار`).join('\n') || 'پرسنلی ثبت نشده';
+      const detailText = details.map((b: Obj) => {
+        const person = staff.find((x: any) => Number((db.operators || []).find((o: Obj) => o.name === x.name)?.id) === Number(b.operator_id));
+        const opName = (db.operators || []).find((o: Obj) => Number(o.id) === Number(b.operator_id))?.name || b.operator_name || '—';
+        return `• ${b.date} ${b.start_time || ''} | ${opName} | ${b.customer_name || 'مشتری'} | ${toman(b.amount)} | کد ${b.ref_id || b.id}`;
+      }).join('\n') || 'پرداختی در این ماه ثبت نشده است';
+      return send(token, chat, `📈 گزارش تفصیلی درآمد سالن\nماه شمسی: ${month}\n\n💰 درآمد قطعی کل: ${toman(total(monthRows))}\n🧾 تعداد پرداخت موفق: ${monthRows.length}\n📚 مجموع پرداخت‌های تمام دوره‌ها: ${toman(total(paidRows))}\n\n👥 سهم هر آرایشگر در ماه جاری:\n${staffText}\n\n🧾 آخرین ریز پرداخت‌ها:\n${detailText}\n\nℹ️ فقط پرداخت‌های تأییدشده محاسبه شده‌اند؛ نوبت آزمایشی و لغوشده حذف شده است.`, keyboard(role));
+    }
     if (part === 'bookings') { const all = (db.bookings || []).slice().sort((a: Obj, b: Obj) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 15); return send(token, chat, all.length ? `📅 آخرین نوبت‌ها\n\n${all.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی ثبت نشده است.', keyboard(role)); }
     if (part === 'staff') { const rows = barberList(db); return send(token, chat, rows.length ? `👥 آرایشگران\n\n${rows.map((x: Obj) => `${x.name} | ${x.username || x.id} | بله: ${x.bale_chat_id || 'وصل نیست'}`).join('\n')}` : 'آرایشگری ثبت نشده است.', keyboard(role)); }
     if (part === 'services') return send(token, chat, (db.services || []).map((s: Obj) => `${s.title} | ${toman(s.price)} | آرایشگر: ${(db.operators || []).find((x: Obj) => Number(x.id) === Number(s.operator_id))?.name || '-'}`).join('\n') || 'خدمتی ثبت نشده است.', keyboard(role));
@@ -413,7 +434,16 @@ async function action(token: string, chat: string, sender: string, db: Obj, role
     if (role !== 'barber' || !op) return send(token, chat, '⛔ این بخش مخصوص آرایشگر متصل‌شده است.');
     const part = data.split(':')[1];
     if (part === 'bookings') { const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId).slice(0, 15); return send(token, chat, list.length ? `📅 نوبت‌های شما\n\n${list.map((b: Obj) => bookingText(b, db)).join('\n\n━━━━━━━━━━\n\n')}` : 'نوبتی برای شما ثبت نشده است.', keyboard(role)); }
-    if (part === 'stats') { const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId); const paidRows = list.filter(paid); return send(token, chat, `📊 عملکرد شما\nنوبت‌ها: ${list.length}\nپرداخت‌شده: ${paidRows.length}\nدر انتظار: ${list.length - paidRows.length}\nدرآمد پرداخت‌شده: ${toman(paidRows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0))}`, keyboard(role)); }
+    if (part === 'stats') {
+      const list = (db.bookings || []).filter((b: Obj) => Number(b.operator_id) === ownId && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()));
+      const paidRows = list.filter(paid);
+      const month = new Intl.DateTimeFormat('en-US-u-ca-persian', { year: 'numeric', month: '2-digit' }).format(new Date()).replace(/[^0-9/]/g, '');
+      const monthPaid = paidRows.filter((b: Obj) => String(b.date || '').startsWith(month));
+      const sum = (rows: Obj[]) => rows.reduce((n: number, b: Obj) => n + Number(b.amount || 0), 0);
+      const details = monthPaid.slice().sort((a: Obj, b: Obj) => String(b.paid_at || b.created_at || '').localeCompare(String(a.paid_at || a.created_at || ''))).slice(0, 12);
+      const lines = details.map((b: Obj) => `• ${b.date} | ${b.start_time || '—'} | ${b.customer_name || 'مشتری'} | ${toman(b.amount)} | ${b.ref_id || b.id}`).join('\n') || 'پرداخت موفقی در ماه جاری ندارید.';
+      return send(token, chat, `📊 گزارش عملکرد و درآمد شما\n👤 ${op?.name || 'آرایشگر'}\n📆 ماه شمسی: ${month}\n\n💰 درآمد قطعی این ماه: ${toman(sum(monthPaid))}\n🧾 پرداخت موفق این ماه: ${monthPaid.length}\n💵 درآمد قطعی کل دوره: ${toman(sum(paidRows))}\n📚 کل نوبت‌ها: ${list.length}\n🕓 در انتظار پرداخت: ${list.filter((b: Obj) => !paid(b)).length}\n\n🧾 ریز پرداخت‌های اخیر:\n${lines}\n\nفقط پرداخت‌های تأییدشده محاسبه شده‌اند.`, keyboard(role));
+    }
     if (part === 'services') { const rows = (db.services || []).filter((x: Obj) => Number(x.operator_id) === ownId); return send(token, chat, rows.length ? `✂️ خدمات شما\n\n${rows.map((x: Obj) => `${x.id} | ${x.title} | ${x.duration} دقیقه | ${toman(x.price)}`).join('\n')}` : 'خدمتی ثبت نشده است.', keyboard(role)); }
     if (part === 'shifts') { const rows = (db.intervals || []).filter((x: Obj) => Number(x.operator_id) === ownId); const days = (db.off_days || []).filter((x: Obj) => Number(x.operator_id) === ownId); return send(token, chat, `🕒 شیفت‌ها\n${rows.map((x: Obj) => `${x.id}: ${x.date} ${x.start_time}-${x.end_time}`).join('\n') || 'شیفتی ثبت نشده'}\n\n⛔ روزهای تعطیل\n${days.map((x: Obj) => x.date).join('\n') || 'تعطیلی ثبت نشده'}`, keyboard(role)); }
     if (part === 'portfolio') { const rows = (db.portfolios || []).filter((x: Obj) => Number(x.operator_id) === ownId); return send(token, chat, rows.length ? `🖼 نمونه‌کارها\n${rows.map((x: Obj) => `${x.id} | ${x.title}`).join('\n')}\n\nبرای افزودن: /addwork عنوان (سپس عکس را بفرست)\nبرای حذف: /delwork شناسه` : 'نمونه‌کاری ثبت نشده. برای افزودن: /addwork عنوان و سپس ارسال عکس.'); }
