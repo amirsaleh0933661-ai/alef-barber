@@ -723,3 +723,21 @@ a { text-underline-offset: 3px; }
 @keyframes alefThemeFade{from{opacity:0}to{opacity:1}}
 @media(max-width:650px){.booking-page .alef-theme-open{width:40px;min-height:40px;padding:0;justify-content:center}.booking-page .alef-theme-open span{display:none}.alef-theme-dialog{padding:20px;border-radius:23px}.alef-theme-option{padding:9px;gap:8px}.alef-theme-option small{font-size:8px}}
 @media(prefers-reduced-motion:reduce){.alef-theme-backdrop{animation:none}}
+
+
+/* Final accessibility and interaction polish shared by booking and staff panels. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #cbd5e1;
+  outline-offset: 3px;
+}
+:where(button, a) { -webkit-tap-highlight-color: transparent; }
+:where(input, select, textarea) { accent-color: #cbd5e1; }
+::selection { background: rgba(148, 163, 184, .28); color: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
