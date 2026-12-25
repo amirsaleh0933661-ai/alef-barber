@@ -1042,16 +1042,24 @@ export default function BookingPage() {
         </header>
         <div className="alef-platform-hero" id="top">
           <div className="alef-hero-copy">
-            <span className="alef-platform-kicker"><i/> THE NEW STANDARD OF GROOMING</span>
-            <h1>استایل خوب،<br/><em>اتفاقی نیست.</em></h1>
-            <p>تجربه‌ای دقیق، آرام و حرفه‌ای؛ از انتخاب آرایشگر تا لحظه‌ای که با استایل تازه از الف بیرون می‌روی.</p>
-            <div className="alef-hero-actions"><button type="button" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth'})}>همین حالا وقت بگیر <ArrowUpLeft size={18}/></button><a href="#experience"><span><Play size={13} fill="currentColor"/></span> با الف آشنا شو</a></div>
-            <div className="alef-proof-row"><div><b>01</b><span>انتخاب آزادانه<br/>آرایشگر</span></div><div><b>02</b><span>زمان‌بندی شفاف<br/>و دقیق</span></div><div><b>03</b><span>رزرو آنلاین<br/>در چند قدم</span></div></div>
+            <span className="alef-platform-kicker"><i/> ALEF / PRIVATE GROOMING STUDIO</span>
+            <div className="alef-hero-eyebrow"><span className="alef-eyebrow-line"/> THE ART OF BEING WELL-GROOMED <span className="alef-eyebrow-dot"/></div>
+            <h1>وقتی جزئیات،<br/><em>شخصیت می‌سازند.</em></h1>
+            <p>پیرایش فقط تغییر ظاهر نیست؛ امضای شخصی توست. در الف، هر انتخاب با دقت، مهارت و احترام به زمان تو انجام می‌شود.</p>
+            <div className="alef-hero-actions"><button type="button" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth'})}>تجربه‌ات را رزرو کن <ArrowUpLeft size={18}/></button><a href="#booking-start"><span><ArrowDown size={14}/></span> کشف خدمات</a></div>
+            <div className="alef-proof-row"><div><b>01</b><span>استادکاران<br/>منتخب</span></div><div><b>02</b><span>رزرو دقیق<br/>و بی‌دردسر</span></div><div><b>03</b><span>توجه به<br/>جزئیات</span></div></div>
           </div>
           <div className="alef-hero-art" id="experience">
-            <div className="alef-art-frame"><div className="alef-art-image"><div className="alef-art-light"/><div className="alef-art-silhouette"><div className="alef-head"/><div className="alef-neck"/><div className="alef-shoulder"/></div><div className="alef-art-vertical">CRAFT · CHARACTER · CONFIDENCE</div><div className="alef-art-stamp">A<span>✳</span></div></div></div>
-            <div className="alef-floating-note"><span className="alef-note-icon"><Scissors size={17}/></span><span><b>جزئیات، تفاوت را می‌سازند</b><small>THE ALEF EXPERIENCE</small></span></div>
-            <div className="alef-art-index">01 <i/> 03</div>
+            <div className="alef-art-frame">
+              <div className="alef-art-image">
+                <img src="https://images.unsplash.com/photo-1621605815971-fbc98d665033?auto=format&fit=crop&w=1200&q=88" alt="فضای حرفه‌ای پیرایش در استودیوی الف" />
+                <div className="alef-art-image-shade"/>
+                <div className="alef-art-vertical">CRAFT · CHARACTER · CONFIDENCE</div>
+                <div className="alef-art-stamp">A<span>✳</span></div>
+              </div>
+            </div>
+            <div className="alef-floating-note"><span className="alef-note-icon"><Scissors size={17}/></span><span><b>هنر در جزئیات پنهان است</b><small>THE ALEF SIGNATURE</small></span></div>
+            <div className="alef-art-index">A — 01 <i/> STUDIO</div>
           </div>
         </div>
         <div className="alef-platform-strip"><span>AN EXPERIENCE, NOT JUST A HAIRCUT</span><b>هنرِ آراستگی، به سبک الف</b><span>EST. FOR YOUR STYLE</span></div>
