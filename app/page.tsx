@@ -176,6 +176,8 @@ export default function BookingPage() {
   const [cancelSuccessData, setCancelSuccessData] = useState<any>(null);
 
   const [clientTheme, setClientTheme] = useState<'dark' | 'light'>('dark');
+  const [clientAccent, setClientAccent] = useState<'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'>('silver');
+  const [showThemePanel, setShowThemePanel] = useState(false);
   const [showInstallPrompt, setShowInstallPrompt] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
@@ -211,6 +213,23 @@ export default function BookingPage() {
       setTimeout(() => setIsRefreshing(false), 400);
     }
   };
+
+  useEffect(() => {
+    try {
+      const savedAccent = localStorage.getItem('alef_customer_accent');
+      const savedMode = localStorage.getItem('alef_customer_mode');
+      if (savedAccent && ['silver','gold','copper','emerald','ivory'].includes(savedAccent)) setClientAccent(savedAccent as any);
+      if (savedMode === 'dark' || savedMode === 'light') setClientTheme(savedMode);
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem('alef_customer_accent', clientAccent); } catch {}
+  }, [clientAccent]);
+
+  useEffect(() => {
+    try { localStorage.setItem('alef_customer_mode', clientTheme); } catch {}
+  }, [clientTheme]);
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
@@ -758,7 +777,7 @@ export default function BookingPage() {
   const currentOpPortfolios = (db.portfolios || []).filter((p: any) => p.operator_id === operatorId);
 
   return (
-    <main className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
+    <main data-accent={clientAccent} className={`booking-page ${isDark ? 'theme-dark' : 'theme-light'} min-h-screen ${c.text} py-5 sm:py-9 px-3 sm:px-6 font-sans relative flex flex-col items-center justify-start overflow-hidden ${isDark ? 'bg-[#07070a]' : 'bg-[#f2f4f8]'}`} dir="rtl">
 
       <style jsx global>{`
         .booking-page { isolation:isolate; }
@@ -1035,6 +1054,26 @@ export default function BookingPage() {
         </div>
       )}
 
+      {showThemePanel && (
+        <div className="alef-theme-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowThemePanel(false); }}>
+          <section className="alef-theme-dialog" role="dialog" aria-modal="true" aria-labelledby="alef-theme-title">
+            <div className="alef-theme-dialog-head">
+              <div><span className="alef-theme-kicker">YOUR PERSONAL EXPERIENCE</span><h2 id="alef-theme-title">ظاهر دلخواه شما</h2><p>این انتخاب فقط برای شما ذخیره می‌شود.</p></div>
+              <button type="button" className="alef-theme-close" onClick={() => setShowThemePanel(false)} aria-label="بستن"><X size={19}/></button>
+            </div>
+            <div className="alef-theme-options">
+              {([{id:'silver',label:'نقره‌ای',sub:'Midnight Silver',color:'#CBD5E1'},{id:'gold',label:'طلایی',sub:'Obsidian Gold',color:'#C8A46D'},{id:'copper',label:'مسی',sub:'Copper Atelier',color:'#B86B43'},{id:'emerald',label:'زمردی',sub:'Emerald Club',color:'#9EBD8B'},{id:'ivory',label:'روشن',sub:'Ivory Editorial',color:'#E7DCC7'}] as const).map((theme) => (
+                <button key={theme.id} type="button" className={`alef-theme-option ${clientAccent === theme.id ? 'is-active' : ''}`} onClick={() => setClientAccent(theme.id)}>
+                  <i style={{background:theme.color}}/><span><b>{theme.label}</b><small>{theme.sub}</small></span>{clientAccent === theme.id && <CheckCircle2 size={18}/>}
+                </button>
+              ))}
+            </div>
+            <div className="alef-theme-mode"><span>حالت نمایش</span><div><button type="button" className={clientTheme === 'dark' ? 'active' : ''} onClick={() => setClientTheme('dark')}><Moon size={15}/> تاریک</button><button type="button" className={clientTheme === 'light' ? 'active' : ''} onClick={() => setClientTheme('light')}><Sun size={15}/> روشن</button></div></div>
+            <div className="alef-theme-dialog-actions"><button type="button" className="alef-theme-reset" onClick={() => { setClientAccent('silver'); setClientTheme('dark'); }}>بازگشت به پیش‌فرض</button><button type="button" className="alef-theme-save" onClick={() => setShowThemePanel(false)}>اعمال ظاهر</button></div>
+          </section>
+        </div>
+      )}
+
       <section id="top" className="alef-platform alef-simple-header" aria-label="الف باربر">
         <header className="alef-platform-nav">
           <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">الف</span><span><b>{salon.name || 'الف باربر'}</b><small>STUDIO · رزرو آنلاین</small></span></a>
@@ -1042,6 +1081,7 @@ export default function BookingPage() {
             <a href="#services">خدمات</a><a href="#team">آرایشگران</a><a href="#gallery">نمونه‌کارها</a><a href="#about">درباره ما</a>
           </nav>
           <div className="alef-header-actions">
+            <button type="button" className="alef-theme-toggle alef-theme-open" onClick={() => setShowThemePanel(true)} aria-label="تنظیم ظاهر صفحه"><Sparkles size={16}/><span>ظاهر</span></button>
             <button type="button" className="alef-theme-toggle" onClick={toggleClientTheme} aria-label={isDark ? 'فعال‌کردن تم روشن' : 'فعال‌کردن تم تیره'}>
               {isDark ? <Sun size={17}/> : <Moon size={17}/>}<span>{isDark ? 'روشن' : 'تیره'}</span>
             </button>
