@@ -55,7 +55,7 @@ async function acquireReservationLock(): Promise<null | (() => Promise<void>)> {
     if (r.status === 'wait') await r.connect();
     const result = await r.set(key, nonce, 'PX', 60000, 'NX');
     if (result !== 'OK') return null;
-      try { await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, lockKey, nonce); }
+    return async () => { try { await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, key, nonce); } catch (e) { console.error('Reservation lock release failed', e); } };
   }
   if (localReservationBusy) return null;
   localReservationBusy = true;
@@ -86,7 +86,7 @@ async function claimWebhookUpdate(updateId: string) {
     if (await r.exists(doneKey)) return { status: 'done' as const };
     if (await r.set(lockKey, nonce, 'PX', 120000, 'NX') !== 'OK') return { status: 'busy' as const };
     const release = async () => {
-      try { await r.eval(\"if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end\", 1, lockKey, nonce); }
+      try { await r.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, lockKey, nonce); }
       catch (error) { console.error('Bale update lock release failed:', error); }
     };
     return { status: 'claimed' as const, release, complete: async () => { await r.set(doneKey, '1', 'EX', 86400); await release(); } };
