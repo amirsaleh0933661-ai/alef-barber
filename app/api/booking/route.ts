@@ -581,37 +581,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ found: false }, { status: 404 });
       }
 
-      // اگر callback درگاه به هر دلیل نرسیده باشد، وضعیت را مستقیماً از تیکارت استعلام می‌کنیم.
-      if (String(booking.payment_status || '').toUpperCase() !== 'PAID' && booking.tcart_invoice_id) {
-        const apiKey = String(db?.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
-        const callbackSecret = String(db?.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '').trim();
-        if (apiKey) {
-          try {
-            const invoiceResponse = await getTcartInvoice({ apiKey, callbackSecret }, String(booking.tcart_invoice_id));
-            const invoice = invoiceResponse?.invoice || invoiceResponse?.data?.invoice || invoiceResponse?.data || invoiceResponse;
-            const externalOrderId = String(invoice.external_order_id || '');
-            const invoiceAmount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
-            const isPaid = String(invoice.status || '').toLowerCase() === 'paid'
-              && externalOrderId === String(booking.id)
-              && invoiceAmount === Number(booking.amount || 0);
-            if (isPaid) {
-              const firstConfirmation = String(booking.payment_status || '').toUpperCase() !== 'PAID';
-              booking.payment_status = 'PAID';
-              booking.status = 'CONFIRMED';
-              booking.paid_at = booking.paid_at || new Date().toISOString();
-              booking.confirmed_at = booking.confirmed_at || booking.paid_at;
-              booking.ref_id = String(invoice.tracking_code || booking.ref_id || booking.id);
-              if (firstConfirmation && booking.discount_applied) {
-                const discount = (db.discounts || []).find((d: any) => String(d.code).toUpperCase() === String(booking.discount_applied).toUpperCase());
-                if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1;
-              }
-              await saveDb(db);
-            }
-          } catch (error) {
-            console.error('TCart polling verification failed:', error);
-          }
-        }
-      }
+      // Only the signed /api/payment callback may finalize a payment. This prevents
+      // polling from bypassing the shared first-payment-wins lock.
 
       if (String(booking.payment_status || '').toUpperCase() === 'PAID') {
         resolveCustomerChatIdForBooking(db, booking);
@@ -635,6 +606,9 @@ export async function POST(req: Request) {
         return NextResponse.json({ found: true, paid: true, booking: { ...publicBooking, bale_link_access_token: _access || '' } });
       }
 
+      if (String(booking.payment_status || '').toUpperCase() === 'PAID_SLOT_CONFLICT') {
+        return NextResponse.json({ found: true, paid: false, review_required: true, message: 'پرداخت دریافت شده اما ساعت قبلاً توسط مشتری دیگری قطعی شده است. پشتیبانی سالن باید فوراً وضعیت را بررسی کند.' });
+      }
       return NextResponse.json({ found: true, paid: false });
     }
 
