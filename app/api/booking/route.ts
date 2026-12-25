@@ -331,7 +331,14 @@ export async function GET(req: Request) {
   };
   const paidBookings = (db.bookings || []).filter((b: any) => b.payment_status === 'PAID');
   const { _version: _dbVersion, customer_bale_links: _customerBaleLinks, ...publicDb } = db;
-  const availabilityBookings = (db.bookings || []).filter((b: any) => { const created = new Date(b.created_at || 0).getTime(); const expiredPending = String(b.payment_status || '').toUpperCase() !== 'PAID' && created > 0 && Date.now() - created > 5 * 60 * 1000; return !expiredPending && !b.is_test && !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase()); });
+  // Availability is consumed only by confirmed, successfully paid bookings.
+  // Pending invoices are temporary payment attempts, not confirmed reservations.
+  const availabilityBookings = (db.bookings || []).filter((b: any) =>
+    String(b.payment_status || '').toUpperCase() === 'PAID' &&
+    String(b.status || '').toUpperCase() === 'CONFIRMED' &&
+    !b.is_test &&
+    !['CANCELLED', 'CANCELED'].includes(String(b.status || '').toUpperCase())
+  );
 
   if (operatorView) {
     const secret = String(process.env.AUTH_SECRET || '').trim();
