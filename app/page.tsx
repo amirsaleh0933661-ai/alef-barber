@@ -1035,14 +1035,51 @@ export default function BookingPage() {
         </div>
       )}
 
-      <section className="alef-product-story" aria-label="ابزارهای حرفه‌ای آرایشگری"><div className="alef-story-heading"><span className="alef-story-kicker">THE TOOLS OF PRECISION</span><h2>هنر، از <span>ابزار درست</span> شروع می‌شود.</h2><p>جزئیاتی که یک اصلاح معمولی را به تجربه‌ای ماندگار تبدیل می‌کنند.</p></div><div className="alef-product-grid">
-        <article className="alef-product-card"><div className="alef-product-number">01 <span>/ 03</span></div><div className="alef-product-art"><div className="alef-art-halo"/><Scissors className="alef-tool-icon" strokeWidth={1.05}/></div><div className="alef-product-meta"><span>PRECISION CUT</span><h3>قیچی حرفه‌ای</h3><p>ظرافت در هر حرکت؛ کنترل کامل روی فرم و جزئیات.</p></div></article>
-        <article className="alef-product-card"><div className="alef-product-number">02 <span>/ 03</span></div><div className="alef-product-art"><div className="alef-art-halo"/><div className="alef-clipper-shape"><div className="alef-clipper-head"/><div className="alef-clipper-body"><i/><i/><i/></div><div className="alef-clipper-base"/></div></div><div className="alef-product-meta"><span>POWER & CONTROL</span><h3>ماشین اصلاح</h3><p>قدرت، دقت و تسلط برای ساختن یک فید تمیز.</p></div></article>
-        <article className="alef-product-card"><div className="alef-product-number">03 <span>/ 03</span></div><div className="alef-product-art"><div className="alef-art-halo"/><div className="alef-trimmer-shape"><div className="alef-trimmer-head"/><div className="alef-trimmer-body"><span/></div></div><Zap className="alef-trimmer-spark"/></div><div className="alef-product-meta"><span>DETAIL FINISH</span><h3>موزن و خط‌زن</h3><p>پرداخت نهایی و خطوط دقیق؛ تا آخرین میلی‌متر.</p></div></article>
-      </div><div className="alef-story-bottom"><span>SCROLL TO DISCOVER</span><ArrowDown size={16}/><span className="alef-story-line"/></div></section>
+      <section className="alef-scissor-story" aria-label="تجربه هنری الف باربر">
+        <div className="alef-story-sticky">
+          <div className="alef-scene-glow alef-scene-glow-a"/>
+          <div className="alef-scene-glow alef-scene-glow-b"/>
+          <div className="alef-scene-grid"/>
+          <div className="alef-scene-top"><span>THE ART OF ALEF</span><span>01 — CRAFT / PRECISION</span></div>
+          <div className="alef-scene-copy alef-scene-copy-left"><span className="alef-scene-index">01 / THE CRAFT</span><h2>هر استایل،<br/><em>یک اثر هنری.</em></h2><p>اینجا همه‌چیز از دقت شروع می‌شود؛ از اولین حرکت قیچی تا آخرین جزئیات.</p></div>
+          <div className="alef-scissor-stage">
+            <div className="alef-scissor-orbit alef-orbit-a"/><div className="alef-scissor-orbit alef-orbit-b"/>
+            <div className="alef-scissor-shadow"/>
+            <svg className="alef-hero-scissors" viewBox="0 0 400 400" role="img" aria-label="قیچی آرایشگری سه‌بعدی">
+              <defs>
+                <linearGradient id="alefBlade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#fff0cf"/><stop offset=".22" stopColor="#bda477"/><stop offset=".48" stopColor="#f8e6bf"/><stop offset=".72" stopColor="#706047"/><stop offset="1" stopColor="#e4c995"/></linearGradient>
+                <linearGradient id="alefHandle" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f6e2b9"/><stop offset=".35" stopColor="#8e7147"/><stop offset=".65" stopColor="#d8bb88"/><stop offset="1" stopColor="#4a3b29"/></linearGradient>
+                <filter id="alefMetalShadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur in="SourceAlpha" stdDeviation="7"/><feOffset dy="12"/><feComponentTransfer><feFuncA type="linear" slope=".45"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+              </defs>
+              <g className="alef-scissor-arm alef-scissor-upper" filter="url(#alefMetalShadow)">
+                <path d="M200 190 L52 35 Q43 26 54 42 L187 211 Q197 221 205 208 Z" fill="url(#alefBlade)" stroke="#f4dfb6" strokeWidth="2"/>
+                <path d="M57 39 L183 194" stroke="#fff4dc" strokeWidth="2" opacity=".8"/>
+                <path d="M198 195 C172 229 135 270 112 310 C99 333 75 342 56 326 C35 308 45 278 69 268 C91 258 115 273 116 296" fill="none" stroke="url(#alefHandle)" strokeWidth="17" strokeLinecap="round"/>
+                <path d="M198 195 C172 229 135 270 112 310 C99 333 75 342 56 326 C35 308 45 278 69 268 C91 258 115 273 116 296" fill="none" stroke="#f3dfb8" strokeWidth="2" opacity=".75"/>
+              </g>
+              <g className="alef-scissor-arm alef-scissor-lower" filter="url(#alefMetalShadow)">
+                <path d="M200 190 L348 35 Q357 26 346 42 L213 211 Q203 221 195 208 Z" fill="url(#alefBlade)" stroke="#f4dfb6" strokeWidth="2"/>
+                <path d="M343 39 L217 194" stroke="#fff4dc" strokeWidth="2" opacity=".8"/>
+                <path d="M202 195 C228 229 265 270 288 310 C301 333 325 342 344 326 C365 308 355 278 331 268 C309 258 285 273 284 296" fill="none" stroke="url(#alefHandle)" strokeWidth="17" strokeLinecap="round"/>
+                <path d="M202 195 C228 229 265 270 288 310 C301 333 325 342 344 326 C365 308 355 278 331 268 C309 258 285 273 284 296" fill="none" stroke="#f3dfb8" strokeWidth="2" opacity=".75"/>
+              </g>
+              <circle cx="200" cy="199" r="13" fill="url(#alefHandle)" stroke="#f7e6c6" strokeWidth="2"/><circle cx="200" cy="199" r="4" fill="#3c3020"/>
+            </svg>
+            <div className="alef-scissor-caption">PRECISION IN EVERY MOVE</div>
+          </div>
+          <div className="alef-scene-copy alef-scene-copy-right"><span className="alef-scene-index">02 / THE DETAIL</span><h2>حرکتِ دقیق،<br/><em>نتیجهٔ ماندگار.</em></h2><p>با هر اسکرول، فرم قیچی جان می‌گیرد؛ نمادی از هنر و ظرافت در الف.</p></div>
+          <div className="alef-scene-bottom"><span>SCROLL TO FEEL THE CRAFT</span><ArrowDown size={16}/><span className="alef-scene-progress"/></div>
+        </div>
+      </section>
+      <section className="alef-signature-end">
+        <span className="alef-story-kicker">YOUR STYLE. YOUR SIGNATURE.</span>
+        <h2>وقتشه <span>امضای خودت</span> رو بسازی.</h2>
+        <p>تجربهٔ متفاوتت در الف، فقط چند قدم فاصله دارد.</p>
+        <button type="button" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'})}>شروع رزرو نوبت <ArrowUpRight size={17}/></button>
+      </section>
 
       {/* فرم اصلی رزرو */}
-      <div className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
+      <div id="booking-start" className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
         <div className={`alef-hero space-y-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'} pb-5`}>
           <div className="flex justify-between items-center">
             <div className="flex items-center gap-2">
