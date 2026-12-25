@@ -130,6 +130,7 @@ function PaymentTimer({ expiresAt, onExpire }: { expiresAt?: string; onExpire: (
 
 export default function BookingPage() {
   const [hasEntered, setHasEntered] = useState(true);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [shamsiDays, setShamsiDays] = useState<any[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [currentTotalMins, setCurrentTotalMins] = useState<number>(0);
@@ -1034,36 +1035,33 @@ export default function BookingPage() {
         </div>
       )}
 
-      <section className="alef-platform" aria-label="معرفی و رزرو الف باربر">
+      <section className="alef-platform alef-simple-header" aria-label="الف باربر">
         <header className="alef-platform-nav">
-          <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">A</span><span><b>الف باربر</b><small>ALEF GROOMING HOUSE</small></span></a>
-          <nav aria-label="ناوبری اصلی"><a href="#experience">تجربه الف</a><a href="#booking-start">خدمات و رزرو</a><a href="#booking-start">آرایشگران</a></nav>
-          <button type="button" className="alef-nav-cta" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth'})}>رزرو نوبت <ArrowUpLeft size={16}/></button>
-        </header>
-        <div className="alef-platform-hero" id="top">
-          <div className="alef-hero-copy">
-            <span className="alef-platform-kicker"><i/> ALEF / PRIVATE GROOMING STUDIO</span>
-            <div className="alef-hero-eyebrow"><span className="alef-eyebrow-line"/> THE ART OF BEING WELL-GROOMED <span className="alef-eyebrow-dot"/></div>
-            <h1>وقتی جزئیات،<br/><em>شخصیت می‌سازند.</em></h1>
-            <p>پیرایش فقط تغییر ظاهر نیست؛ امضای شخصی توست. در الف، هر انتخاب با دقت، مهارت و احترام به زمان تو انجام می‌شود.</p>
-            <div className="alef-hero-actions"><button type="button" onClick={() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth'})}>تجربه‌ات را رزرو کن <ArrowUpLeft size={18}/></button><a href="#booking-start"><span><ArrowDown size={14}/></span> کشف خدمات</a></div>
-            <div className="alef-proof-row"><div><b>01</b><span>استادکاران<br/>منتخب</span></div><div><b>02</b><span>رزرو دقیق<br/>و بی‌دردسر</span></div><div><b>03</b><span>توجه به<br/>جزئیات</span></div></div>
+          <a href="#top" className="alef-brand-lockup"><span className="alef-brand-symbol">الف</span><span><b>الف باربر</b><small>رزرو آنلاین نوبت</small></span></a>
+          <div className="alef-header-actions">
+            <button type="button" className="alef-theme-toggle" onClick={toggleClientTheme} aria-label={isDark ? 'فعال‌کردن تم روشن' : 'فعال‌کردن تم تیره'}>
+              {isDark ? <Sun size={17}/> : <Moon size={17}/>}
+              <span>{isDark ? 'حالت روشن' : 'حالت تیره'}</span>
+            </button>
+            <a className="alef-nav-cta" href="#booking-start">شروع نوبت‌دهی <ArrowUpLeft size={16}/></a>
           </div>
-          <div className="alef-hero-art" id="experience">
-            <div className="alef-art-frame">
-              <div className="alef-art-image">
-                <img src="https://images.unsplash.com/photo-1621605815971-fbc98d665033?auto=format&fit=crop&w=1200&q=88" alt="فضای حرفه‌ای پیرایش در استودیوی الف" />
-                <div className="alef-art-image-shade"/>
-                <div className="alef-art-vertical">CRAFT · CHARACTER · CONFIDENCE</div>
-                <div className="alef-art-stamp">A<span>✳</span></div>
-              </div>
-            </div>
-            <div className="alef-floating-note"><span className="alef-note-icon"><Scissors size={17}/></span><span><b>هنر در جزئیات پنهان است</b><small>THE ALEF SIGNATURE</small></span></div>
-            <div className="alef-art-index">A — 01 <i/> STUDIO</div>
+        </header>
+      </section>
+
+      {showWelcome && (
+        <div className="alef-welcome-backdrop" role="dialog" aria-modal="true" aria-labelledby="alef-welcome-title">
+          <div className="alef-welcome-card">
+            <div className="alef-welcome-mark">الف</div>
+            <span className="alef-welcome-overline">ALEF BARBER STUDIO</span>
+            <h2 id="alef-welcome-title">خوش آمدید</h2>
+            <p>برای انتخاب آرایشگر، خدمات و زمان دلخواهتان، نوبت خود را به‌سادگی ثبت کنید.</p>
+            <button type="button" className="alef-welcome-primary" onClick={() => { setShowWelcome(false); setTimeout(() => document.getElementById('booking-start')?.scrollIntoView({behavior:'smooth',block:'start'}), 120); }}>
+              شروع نوبت‌دهی <ArrowUpLeft size={17}/>
+            </button>
+            <button type="button" className="alef-welcome-secondary" onClick={() => setShowWelcome(false)}>فعلاً فقط مشاهده می‌کنم</button>
           </div>
         </div>
-        <div className="alef-platform-strip"><span>AN EXPERIENCE, NOT JUST A HAIRCUT</span><b>هنرِ آراستگی، به سبک الف</b><span>EST. FOR YOUR STYLE</span></div>
-      </section>
+      )}
 
       {/* فرم اصلی رزرو */}
       <div id="booking-start" className={`booking-shell max-w-3xl w-full ${isDark ? 'bg-[#111116]/95 border-white/10' : 'bg-white border-slate-200'} backdrop-blur-2xl border rounded-[2rem] p-4 sm:p-7 lg:p-9 space-y-6 sm:space-y-8 shadow-[0_25px_100px_rgba(0,0,0,.55)] relative z-10 mb-6`} dir="rtl">
