@@ -995,7 +995,7 @@ export default function BookingPage() {
             aria-modal="true"
             aria-labelledby="alef-payment-dialog-title"
             style={{ maxHeight: 'calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 20px)', WebkitOverflowScrolling: 'touch' }}
-            className="relative w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain bg-gradient-to-b from-[#111b31] via-slate-900 to-[#070d1b] border border-amber-300/35 text-white rounded-[1.65rem] p-4 sm:p-6 shadow-[0_30px_120px_rgba(0,0,0,0.8),0_0_45px_rgba(212,175,55,0.10)] space-y-3.5 ring-1 ring-white/10"
+            className="relative w-full max-w-md overflow-x-hidden overflow-y-auto overscroll-contain bg-gradient-to-b from-[#111b31] via-slate-900 to-[#070d1b] border border-amber-300/35 text-white rounded-[1.4rem] p-3 sm:p-5 shadow-[0_30px_120px_rgba(0,0,0,0.8),0_0_45px_rgba(212,175,55,0.10)] space-y-2.5 ring-1 ring-white/10"
           >
             <button type="button" aria-label="بستن پنجره پرداخت" onClick={() => setCustomInvoice(null)} className="absolute top-3.5 left-3.5 p-2.5 text-slate-300 hover:text-white rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 transition z-30">
               <X className="w-4 h-4" />
