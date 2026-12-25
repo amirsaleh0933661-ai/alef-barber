@@ -36,13 +36,13 @@ export default function InstallPWA() {
     };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
 
-    // ۴. نمایش قطعی و بدون قید و شرط پنجره بعد از ۱.۲ ثانیه
-    const timer = setTimeout(() => {
-      setIsOpen(true);
-    }, 1200);
+    // پنجره فقط تا زمانی نمایش داده شود که کاربر قبلاً آن را رد نکرده باشد.
+    let dismissed = false;
+    try { dismissed = window.localStorage.getItem('alef_install_prompt_choice') === 'declined'; } catch {}
+    const timer = dismissed ? undefined : window.setTimeout(() => setIsOpen(true), 1800);
 
     return () => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
     };
   }, []);
@@ -50,12 +50,19 @@ export default function InstallPWA() {
   // تا زمانی که در مرورگر رندر نشده، چیزی نشان نده (جلوگیری از خطای هیدریشن)
   if (!mounted || isStandalone || !isOpen) return null;
 
+  const dismissPrompt = () => {
+    try { window.localStorage.setItem('alef_install_prompt_choice', 'declined'); } catch {}
+    setIsOpen(false);
+    setShowManualGuide(false);
+  };
+
   const handleInstallClick = async () => {
     // اگر در محیط HTTPS بود و رویداد آماده بود، پنجره خودکار مرورگر باز شود
     if (deferredPrompt) {
       deferredPrompt.prompt();
       const { outcome } = await deferredPrompt.userChoice;
       if (outcome === 'accepted') {
+        try { window.localStorage.setItem('alef_install_prompt_choice', 'accepted'); } catch {}
         setIsOpen(false);
         setDeferredPrompt(null);
       }
@@ -73,7 +80,7 @@ export default function InstallPWA() {
       >
         {/* دکمه بستن */}
         <button
-          onClick={() => setIsOpen(false)}
+          onClick={dismissPrompt}
           className="absolute top-4 left-4 p-2 text-slate-400 hover:text-white rounded-xl hover:bg-slate-800 transition"
         >
           <X className="w-5 h-5" />
@@ -131,7 +138,7 @@ export default function InstallPWA() {
               </p>
             </div>
             <button
-              onClick={() => setIsOpen(false)}
+              onClick={dismissPrompt}
               className="w-full mt-2 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold"
             >
               متوجه شدم ✓
@@ -150,7 +157,7 @@ export default function InstallPWA() {
             </button>
             <button
               type="button"
-              onClick={() => setIsOpen(false)}
+              onClick={dismissPrompt}
               className="w-full py-2 text-slate-400 hover:text-slate-300 text-[11px] font-bold"
             >
               فعلاً نه، بعداً نصب می‌کنم
