@@ -128,9 +128,9 @@ function customerConfirmationText(booking: Obj, db: Obj) {
   return `سلام ${booking.customer_name || 'دوست عزیز'} 🌿
 این ربات رسمی سالن پیرایش الف است.
 
-🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+🎉✨ خبر خوب! پرداخت شما از سمت سرور درگاه تأیید شد و نوبتتان قطعی است. 💚
 
-🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
+🌿 از اینکه سالن ${salon.name || 'الف'} را انتخاب کردی، ممنونیم!
 
 💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
 📅 تاریخ: ${booking.date || '-'}
@@ -141,7 +141,7 @@ function customerConfirmationText(booking: Obj, db: Obj) {
 💰 مبلغ پرداخت‌شده: ${toman(booking.amount)}
 🔖 کد پیگیری: ${booking.ref_id || booking.id}
 
-📌 نکات مهم پیش از مراجعه:
+💡 چند یادآوری دوستانه پیش از مراجعه:
 ۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
 ۲) اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.
 ۳) برای دریافت خدمات پس از ازدست‌رفتن نوبت، با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.
@@ -149,7 +149,7 @@ function customerConfirmationText(booking: Obj, db: Obj) {
 ۵) کد پیگیری را تا پایان مراجعه نگه دارید.
 
 ${salon.arrival_rule ? `📍 توضیح سالن: ${String(salon.arrival_rule)}\n` : ''}${salon.cancellation_rule ? `📌 قوانین سالن: ${String(salon.cancellation_rule)}\n` : ''}${address ? `🏠 آدرس سالن: ${address}\n` : ''}${mapUrl ? `🗺 مسیر سالن: ${mapUrl}\n` : ''}
-منتظر دیدارتان هستیم ❤️`;
+🌸 مشتاق دیدارت هستیم؛ روز خوبی داشته باشی!`;
 }
 async function sendPendingCustomerConfirmation(token: string, chat: string, sender: string, db: Obj) {
   const booking = (db.bookings || []).find((item: Obj) =>
@@ -583,7 +583,7 @@ async function checkPayment(token: string, chat: string, sender: string, role: R
         console.error('Customer confirmation retry from Bale payment check failed:', error);
       }
     }
-    return send(token, chat, `✅ پرداخت نوبت تأیید شده است.\\nکد: ${b.ref_id || b.id}`);
+    return send(token, chat, `🎉 پرداخت این نوبت از سمت سرور تأیید شده و رزرو قطعی است.\\n🔖 کد پیگیری: ${b.ref_id || b.id}\\n🌿 رسید کامل برایت ارسال شده است.`);
   }
   if (!b.tcart_invoice_id) return send(token, chat, `🕓 هنوز فاکتور درگاه برای این نوبت ثبت نشده است.\\nکد پیگیری: ${b.ref_id || b.id}`);
   const apiKey = String(latest.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
@@ -791,8 +791,8 @@ async function processText(token: string, chat: string, sender: string, text: st
         const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
         const invoice = await createTcartInvoice({ credentials: { apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, amountToman: amount, title: `رزرو سالن الف - ${barberOp?.name || ''}`, externalOrderId: bookingId, buyerRef: phone, returnUrl: `${site}/?payment_status=success&booking_id=${bookingId}`, callbackUrl: `${site}/api/payment`, expiresMinutes: 5 });
         booking.tcart_invoice_id = invoice.invoiceId; booking.ref_id = invoice.trackingCode || bookingId; booking.payment_url = invoice.paymentUrl; await saveDb(latest); await clearSession(chat);
-        return send(token, chat, `🧾 پیش‌فاکتور رزرو شما آماده است\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\nبرای پرداخت روی لینک زیر بزن. پس از پرداخت، دکمه «بررسی وضعیت پرداخت» را بزن؛ وضعیت از خود درگاه استعلام می‌شود.\n\n💳 ${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🔄 بررسی وضعیت پرداخت', callback_data: `pay:check:${booking.id}` }], [{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
-      } catch (e: any) { await clearSession(chat); return send(token, chat, `صدور فاکتور ناموفق بود و نوبت ذخیره نشد.\n${e.message || 'خطای نامشخص'}`); }
+        return send(token, chat, `🧾✨ پیش‌فاکتور رزرو شما آماده شد!\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\n💳 برای پرداخت، لینک زیر را باز کن. بعد از پرداخت، وضعیت مستقیماً از سرور درگاه استعلام می‌شود؛ تا پیش از تأیید نهایی، نوبت قطعی نیست.\n\n💳 ${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🔄 بررسی وضعیت پرداخت', callback_data: `pay:check:${booking.id}` }], [{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
+      } catch (e: any) { await clearSession(chat); return send(token, chat, `⚠️ صدور فاکتور انجام نشد و نوبت نهایی نشده است.\n${e.message || 'خطای نامشخص'}`); }
     
     } finally { await releaseLock(); }
   }
