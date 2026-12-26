@@ -706,7 +706,7 @@ async function processText(token: string, chat: string, sender: string, text: st
     if (role !== 'customer') return send(token, chat, menuText(role, op), keyboard(role));
     await setSession(chat, { step: 'customer_link_phone' });
     return send(token, chat, '🔔 فعال‌سازی یادآوری نوبت در بله\\n\\nبرای اینکه رسید پرداخت، تأیید نوبت و یادآوری زمان مراجعه را همین‌جا دریافت کنی، دکمه زیر را بزن و شماره‌ای را که هنگام رزرو در سایت ثبت کردی به اشتراک بگذار.\\n\\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', {
-      keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: 'رزرو نوبت با ربات', request_location: false }], [{ text: 'انصراف' }]],
+      keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: '📅 نوبت‌دهی با ربات' }], [{ text: 'انصراف' }]],
       resize_keyboard: true,
       one_time_keyboard: true
     });
@@ -747,7 +747,7 @@ async function processText(token: string, chat: string, sender: string, text: st
     }
     return send(token, chat, menuText(role, op), keyboard(role));
   }
-  if (text === '/book' || text === '/reserve') return showBarberMenu(token, chat, db);
+  if (text === '/book' || text === '/reserve' || text === '📅 نوبت‌دهی با ربات' || text === 'رزرو نوبت با ربات') return showBarberMenu(token, chat, db);
   if (text === '/mybookings') { const rows = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender); return send(token, chat, rows.length ? rows.map((b: Obj) => bookingText(b, db)).join('\n\n') : 'نوبتی به حساب بله شما متصل نیست. کد پیگیری را با /status ارسال کن.'); }
   if (text.startsWith('/status ')) { const code = text.slice(8).trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.'); if (barber && Number(b.operator_id) !== ownId) return send(token, chat, '⛔ اجازه مشاهده این نوبت را ندارید.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
   if (text.startsWith('/cancel ')) {
