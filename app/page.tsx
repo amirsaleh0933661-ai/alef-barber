@@ -1600,7 +1600,7 @@ export default function BookingPage() {
                   <span className={`block text-[10px] leading-5 mt-1 ${c.muted}`}>رسید پرداخت، تأیید قطعی نوبت و یادآوری‌ها را در بله دریافت کن. بعد از باز شدن ربات، دکمه «اشتراک‌گذاری شماره تماس من» را بزن؛ این کار فقط یک‌بار لازم است.</span>
                 </span>
               </label>
-              {connectBale && (db.bale_bot_username ? <a href={`https://ble.ir/${String(db.bale_bot_username).replace(/^@/, '')}`} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />ورود به ربات بله و اشتراک مخاطب <ExternalLink className="w-3 h-3" /></a> : <p className="text-[10px] text-amber-500">نام کاربری ربات بله هنوز در تنظیمات سرور ثبت نشده است.</p>)}
+              {connectBale && (db.bale_bot_username ? <a href={`https://ble.ir/${String(db.bale_bot_username).replace(/^@/, '')}?start=connect`} target="_blank" rel="noopener noreferrer" className="w-full py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-black flex items-center justify-center gap-2"><MessageCircle className="w-4 h-4" />ورود به بله و فعال‌سازی یادآوری <ExternalLink className="w-3 h-3" /></a> : <p className="text-[10px] text-amber-500">نام کاربری ربات بله هنوز در تنظیمات سرور ثبت نشده است.</p>)}
             </div>
 
             <div className={`border-t pt-3 space-y-1.5 text-xs ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -1688,6 +1688,12 @@ export default function BookingPage() {
             <MapPinned className={`w-4 h-4 shrink-0 mt-0.5 ${isDark ? 'text-amber-300' : 'text-amber-600'}`}/>
             <div className="min-w-0"><b className={`block text-[10px] font-bold mb-0.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>نشانی مجموعه</b><p className={`text-[10px] leading-5 break-words ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{salonAddress}</p></div>
           </div>}
+
+          {db.bale_bot_username && <a href={`https://ble.ir/${String(db.bale_bot_username).replace(/^@/, '')}?start=book`} target="_blank" rel="noopener noreferrer" className="group w-full rounded-xl border border-sky-400/25 bg-[#101c2a] hover:bg-[#14283b] hover:border-sky-300/50 px-3 py-3 flex items-center gap-3 transition-all duration-200">
+            <span className="grid place-items-center w-9 h-9 shrink-0 rounded-lg bg-sky-400/10 text-sky-300"><MessageCircle className="w-4 h-4"/></span>
+            <span className="min-w-0 flex-1"><b className="block text-[11px] font-bold text-sky-100">نوبت‌دهی از طریق ربات بله</b><small className="block mt-0.5 text-[9px] text-sky-100/65">انتخاب آرایشگر، خدمات و ساعت از داخل گفت‌وگو</small></span>
+            <ExternalLink className="w-3.5 h-3.5 shrink-0 text-sky-200/80"/>
+          </a>}
 
           <div className={`text-center text-[9px] leading-5 pt-1 ${isDark ? 'text-slate-500' : 'text-slate-500'}`}>
             {salon.footer_text || `© ${currentYear} ${salon.name || 'سالن پیرایش الف'} · تمامی حقوق محفوظ است`}

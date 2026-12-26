@@ -697,6 +697,20 @@ async function processText(token: string, chat: string, sender: string, text: st
   if (text.startsWith('/theme ') && owner) { const theme = text.slice(7).trim(); if (!['light', 'dark'].includes(theme)) return send(token, chat, 'فرمت: /theme light یا /theme dark'); db.current_theme = theme; await saveDb(db); return send(token, chat, '✅ پوسته سایت تغییر کرد.'); }
   if (text.startsWith('/sendtest ') && owner) { const target = managedOperator(text.slice(10).trim()); if (!target?.bale_chat_id) return send(token, chat, 'آرایشگر پیدا نشد یا شناسه بله او متصل نیست.'); await send(token, String(target.bale_chat_id), `🧪 پیام آزمایشی از مدیر کل الف باربر\nحساب: ${target.name}\nاتصال ربات و اعلان‌ها فعال است.`); return send(token, chat, 'درخواست ارسال پیام آزمایشی ثبت شد.'); }
   if (text === '/id' || text === '/myid') return send(token, chat, `شناسه حساب بله شما:\n${sender}\n\nاین شناسه را در بخش پروفایل پرسنلی سایت ثبت کنید.`);
+  if (text === '/start book' || text === '/start reserve') {
+    await clearSession(chat);
+    return showBarberMenu(token, chat, db);
+  }
+  if (text === '/start connect' || text === '/start reminder') {
+    await clearSession(chat);
+    if (role !== 'customer') return send(token, chat, menuText(role, op), keyboard(role));
+    await setSession(chat, { step: 'customer_link_phone' });
+    return send(token, chat, '🌿 سلام! به ربات رسمی سالن پیرایش الف خوش آمدی.\\n\\nاینجا می‌توانی نوبت‌هایت را پیگیری کنی و حتی برای دفعه بعد، بدون ورود به سایت، مستقیم از همین ربات نوبت بگیری. 💈📅\\n\\n🔔 با اتصال شماره، اطلاع‌رسانی‌های مربوط به نوبتت را همین‌جا دریافت می‌کنی تا پیگیری نوبتت راحت‌تر باشد.\\n\\nفقط کافیه دکمه «اشتراک‌گذاری شماره تماس من» رو بزنی و همان شماره‌ای را بفرستی که موقع رزرو در سایت ثبت کردی.\\n\\n🔒 شماره فقط برای شناسایی رزروهای خودت استفاده می‌شود.', {
+      keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: '📅 نوبت‌دهی با ربات' }], [{ text: 'انصراف' }]],
+      resize_keyboard: true,
+      one_time_keyboard: true
+    });
+  }
   if (text.startsWith('/start link_')) {
     const code = text.slice('/start link_'.length).trim();
     if (!/^[a-f0-9]{36}$/.test(code)) return send(token, chat, 'لینک اتصال معتبر نیست یا منقضی شده است. از رسید رزرو سایت دوباره درخواست اتصال بده.');
@@ -729,11 +743,11 @@ async function processText(token: string, chat: string, sender: string, text: st
         if (resent) return send(token, chat, 'رسید تأیید پرداخت و اطلاعات نوبت دوباره ارسال شد.', keyboard('customer'));
       } catch (error) { console.error('Pending customer confirmation retry failed:', error); }
       await setSession(chat, { step: 'customer_link_phone' });
-      return send(token, chat, '🤖 ربات رسمی سالن پیرایش الف\n\nبرای اتصال حساب بله به نوبت‌ها، دریافت رسید پرداخت و یادآوری خودکار، دکمه «اشتراک‌گذاری شماره تماس» را بزن. فقط شماره‌ای را ارسال کن که هنگام رزرو در سایت وارد می‌کنی.\n\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: 'ادامه بدون اتصال شماره' }]], resize_keyboard: true, one_time_keyboard: true });
+      return send(token, chat, '🌿 سلام! به ربات رسمی سالن پیرایش الف خوش آمدی.\n\nمی‌دونستی برای دفعه بعد لازم نیست وارد سایت بشی؟ می‌تونی همین‌جا از داخل ربات، آرایشگر و خدماتت رو انتخاب کنی و نوبت بگیری. 💈📅\n\n🔔 با اتصال شماره، اطلاع‌رسانی‌های مربوط به نوبتت رو همین‌جا دریافت می‌کنی و خیالت از بابت پیگیری نوبت راحت‌تره.\n\nفقط کافیه دکمه «اشتراک‌گذاری شماره تماس من» رو بزنی و همون شماره‌ای رو بفرستی که موقع رزرو در سایت ثبت کردی.\n\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شه.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: '📅 نوبت‌گیری از همین ربات' }], [{ text: 'ادامه بدون اتصال شماره' }]], resize_keyboard: true, one_time_keyboard: true });
     }
     return send(token, chat, menuText(role, op), keyboard(role));
   }
-  if (text === '/book' || text === '/reserve') return showBarberMenu(token, chat, db);
+  if (text === '/book' || text === '/reserve' || text === '📅 نوبت‌دهی با ربات' || text === '📅 نوبت‌گیری از همین ربات' || text === 'رزرو نوبت با ربات') return showBarberMenu(token, chat, db);
   if (text === '/mybookings') { const rows = (db.bookings || []).filter((b: Obj) => String(b.customer_chat_id || '') === sender); return send(token, chat, rows.length ? rows.map((b: Obj) => bookingText(b, db)).join('\n\n') : 'نوبتی به حساب بله شما متصل نیست. کد پیگیری را با /status ارسال کن.'); }
   if (text.startsWith('/status ')) { const code = text.slice(8).trim().toUpperCase(); const b = (db.bookings || []).find((x: Obj) => [x.id, x.ref_id].some(v => String(v || '').toUpperCase() === code)); if (!b) return send(token, chat, 'نوبتی با این کد پیدا نشد.'); if (role === 'customer' && String(b.customer_chat_id || '') !== sender) return send(token, chat, '⛔ این نوبت به حساب بله شما متصل نیست.'); if (barber && Number(b.operator_id) !== ownId) return send(token, chat, '⛔ اجازه مشاهده این نوبت را ندارید.'); return send(token, chat, bookingText(b, db), { inline_keyboard: [[{ text: '🔄 بررسی پرداخت', callback_data: `pay:check:${b.id}` }]] }); }
   if (text.startsWith('/cancel ')) {
