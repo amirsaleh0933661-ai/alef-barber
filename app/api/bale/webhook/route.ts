@@ -128,9 +128,9 @@ function customerConfirmationText(booking: Obj, db: Obj) {
   return `سلام ${booking.customer_name || 'دوست عزیز'} 🌿
 این ربات رسمی سالن پیرایش الف است.
 
-🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+🎉✨ خبر خوب! پرداخت شما از سمت سرور درگاه تأیید شد و نوبتتان قطعی است. 💚
 
-🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
+🌿 از اینکه سالن ${salon.name || 'الف'} را انتخاب کردی، ممنونیم!
 
 💈 آرایشگر: ${operator?.name || booking.operator_name || '-'}
 📅 تاریخ: ${booking.date || '-'}
@@ -141,7 +141,7 @@ function customerConfirmationText(booking: Obj, db: Obj) {
 💰 مبلغ پرداخت‌شده: ${toman(booking.amount)}
 🔖 کد پیگیری: ${booking.ref_id || booking.id}
 
-📌 نکات مهم پیش از مراجعه:
+💡 چند یادآوری دوستانه پیش از مراجعه:
 ۱) لطفاً حداقل ۱۵ دقیقه زودتر از ساعت رزرو در سالن حضور داشته باشید.
 ۲) اگر زمان نوبت بگذرد و مراجعه نکنید، نوبت از دست‌رفته محسوب می‌شود و سالن تعهدی برای نگه‌داشتن آن یا جابه‌جایی نوبت‌های بعدی ندارد.
 ۳) برای دریافت خدمات پس از ازدست‌رفتن نوبت، با آرایشگر هماهنگ کنید و در اولین زمان خالی بعدی مراجعه کنید.
@@ -149,7 +149,7 @@ function customerConfirmationText(booking: Obj, db: Obj) {
 ۵) کد پیگیری را تا پایان مراجعه نگه دارید.
 
 ${salon.arrival_rule ? `📍 توضیح سالن: ${String(salon.arrival_rule)}\n` : ''}${salon.cancellation_rule ? `📌 قوانین سالن: ${String(salon.cancellation_rule)}\n` : ''}${address ? `🏠 آدرس سالن: ${address}\n` : ''}${mapUrl ? `🗺 مسیر سالن: ${mapUrl}\n` : ''}
-منتظر دیدارتان هستیم ❤️`;
+🌸 مشتاق دیدارت هستیم؛ روز خوبی داشته باشی!`;
 }
 async function sendPendingCustomerConfirmation(token: string, chat: string, sender: string, db: Obj) {
   const booking = (db.bookings || []).find((item: Obj) =>
@@ -350,8 +350,8 @@ async function manageAction(token:string,chat:string,sender:string,db:Obj,role:R
  const p=data.split(':'); const task=p[1]||''; const own=Number(op?.id);
  if(task==='home')return send(token,chat,'💈 مدیریت مستقل در بله\nتمام کارها را از همین‌جا با دکمه انجام بده؛ نیازی به سایت یا دستور متنی نیست.',manageKeyboard(role));
  if(task==='bookings'&&role==='owner'){const a=(db.bookings||[]).filter((x:Obj)=>!x.is_test).slice().sort((x:Obj,y:Obj)=>String(y.created_at||'').localeCompare(String(x.created_at||''))).slice(0,20);return send(token,chat,a.length?'برای دیدن جزئیات نوبت انتخاب کن:':'نوبتی ثبت نشده.',{inline_keyboard:[...a.map((x:Obj)=>[{text:String(x.customer_name||'مشتری')+' | '+String(x.date||'')+' '+String(x.start_time||'')+' | '+(paid(x)?'پرداخت‌شده':'در انتظار پرداخت'),callback_data:'mg:booking:'+x.id}]),[{text:'↩️ بازگشت',callback_data:'mg:home'}]]});}
- if(task==='booking'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');return send(token,chat,bookingText(b,db),{inline_keyboard:[[...(paid(b)?[]:[{text:'✅ تأیید پرداخت',callback_data:'mg:bookpaid:'+b.id}]),{text:'❌ لغو نوبت',callback_data:'mg:bookcancel:'+b.id}],[{text:'↩️ فهرست نوبت‌ها',callback_data:'mg:bookings'}]]});}
- if(task==='bookpaid'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');if(paid(b))return send(token,chat,'این نوبت قبلاً پرداخت‌شده است.');const verifiedAt=new Date().toISOString();b.payment_status='PAID';b.status='CONFIRMED';b.paid_at=verifiedAt;b.payment_verification_method='manual_owner';b.payment_verified_by=sender;b.payment_verified_at=verifiedAt;b.payment_audit=Array.isArray(b.payment_audit)?b.payment_audit:[];b.payment_audit.push({action:'manual_payment_confirmed',by:sender,at:verifiedAt,source:'bale_owner'});if(b.discount_applied){const d=(db.discounts||[]).find((x:Obj)=>String(x.code).toUpperCase()===String(b.discount_applied).toUpperCase());if(d)d.usage_count=Number(d.usage_count||0)+1;}await saveDb(db);const barber=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(b.operator_id));if(barber?.bale_chat_id){try{await send(token,String(barber.bale_chat_id),'🔔 پرداخت نوبت به‌صورت دستی توسط مدیر تأیید شد.\\nمشتری: '+b.customer_name+'\\nتاریخ: '+b.date+' | ساعت: '+b.start_time+'\\nمبلغ: '+toman(b.amount));}catch(error){console.error('Manual payment barber notification failed:',error);}}return send(token,chat,'✅ پرداخت به‌صورت دستی ثبت شد. کد رهگیری بانکی باید با رسید واقعی تطبیق داده شود.',manageKeyboard(role));}
+ if(task==='booking'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');return send(token,chat,bookingText(b,db),{inline_keyboard:[[...(paid(b)?[]:[{text:'🕓 پرداخت در انتظار تأیید درگاه',callback_data:'mg:booking:'+b.id}]),{text:'❌ لغو نوبت',callback_data:'mg:bookcancel:'+b.id}],[{text:'↩️ فهرست نوبت‌ها',callback_data:'mg:bookings'}]]});}
+ if(task==='bookpaid'&&role==='owner'){return send(token,chat,'⛔ تأیید دستی پرداخت غیرفعال است. وضعیت فقط پس از استعلام معتبر سرور از درگاه و تأیید تطبیق شناسه سفارش و مبلغ، به پرداخت‌شده تغییر می‌کند.',manageKeyboard(role));}
  if(task==='bookcancel'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');return send(token,chat,'از لغو نوبت '+String(b.customer_name||'مشتری')+' در تاریخ '+String(b.date||'')+' مطمئنی؟',{inline_keyboard:[[{text:'بله، لغو شود',callback_data:'mg:bookcancelok:'+b.id},{text:'انصراف',callback_data:'mg:booking:'+b.id}]]});}
  if(task==='bookcancelok'&&role==='owner'){const b=(db.bookings||[]).find((x:Obj)=>String(x.id)===p[2]);if(!b)return send(token,chat,'نوبت پیدا نشد.');if(['CANCELLED','CANCELED'].includes(String(b.status||'').toUpperCase()))return send(token,chat,'این نوبت قبلاً لغو شده است.',manageKeyboard(role));const cancelledAt=new Date().toISOString();b.status='CANCELLED';b.cancelled_at=cancelledAt;b.cancelled_by='owner_bale';b.refund_status=paid(b)?'PENDING_MANUAL_REVIEW':'NOT_APPLICABLE';b.cancellation_audit=Array.isArray(b.cancellation_audit)?b.cancellation_audit:[];b.cancellation_audit.push({action:'booking_cancelled',by:sender,at:cancelledAt,source:'bale_owner'});await saveDb(db);const barber=(db.operators||[]).find((x:Obj)=>Number(x.id)===Number(b.operator_id));if(barber?.bale_chat_id){try{await send(token,String(barber.bale_chat_id),'❌ نوبت مشتری '+String(b.customer_name||'')+' لغو شد.');}catch(error){console.error('Booking cancellation barber notification failed:',error);}}const refundNote=paid(b)?' مبلغ پرداخت‌شده به‌صورت خودکار برگشت داده نشده و نیازمند بررسی و ثبت بازپرداخت جداگانه است.':' نیازی به بازپرداخت ثبت نشده است.';return send(token,chat,'✅ نوبت لغو شد؛ سابقه آن حفظ شد.'+refundNote,manageKeyboard(role));}
  if(task==='staff'&&role==='owner'){const a=barberList(db);return send(token,chat,a.length?'👥 برای مدیریت هر آرایشگر، نامش را انتخاب کن:':'آرایشگری ثبت نشده.',{inline_keyboard:[...a.map((x:Obj)=>[{text:String(x.name),callback_data:'mg:staffitem:'+x.id}]),[{text:'↩️ بازگشت',callback_data:'mg:home'}]]});}
@@ -583,34 +583,29 @@ async function checkPayment(token: string, chat: string, sender: string, role: R
         console.error('Customer confirmation retry from Bale payment check failed:', error);
       }
     }
-    return send(token, chat, `✅ پرداخت نوبت تأیید شده است.\\nکد: ${b.ref_id || b.id}`);
+    return send(token, chat, `🎉 پرداخت این نوبت از سمت سرور تأیید شده و رزرو قطعی است.\\n🔖 کد پیگیری: ${b.ref_id || b.id}\\n🌿 رسید کامل برایت ارسال شده است.`);
   }
-  if (!b.tcart_invoice_id) return send(token, chat, `وضعیت پرداخت هنوز قابل استعلام خودکار نیست.\\nکد پیگیری: ${b.ref_id || b.id}`);
+  if (!b.tcart_invoice_id) return send(token, chat, `🕓 هنوز فاکتور درگاه برای این نوبت ثبت نشده است.\\nکد پیگیری: ${b.ref_id || b.id}`);
   const apiKey = String(latest.salon_info?.tcart_api_key || process.env.TCART_API_KEY || '').trim();
-  if (!apiKey) return send(token, chat, 'کلید درگاه پرداخت تنظیم نشده است.');
+  if (!apiKey) return send(token, chat, '⚠️ تنظیمات اتصال درگاه کامل نیست؛ لطفاً با پشتیبانی سالن تماس بگیر.');
   try {
     const invoice = await getTcartInvoice({ apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, b.tcart_invoice_id);
-    const external = String(invoice.external_order_id || ''); const amount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
-    if (String(invoice.status || '').toLowerCase() === 'paid' && external === String(b.id) && amount === Number(b.amount)) {
-      const firstConfirmation = !paid(b);
-      b.payment_status = 'PAID'; b.status = 'CONFIRMED'; b.paid_at = b.paid_at || new Date().toISOString(); b.confirmed_at = b.confirmed_at || b.paid_at; b.ref_id = String(invoice.tracking_code || b.ref_id || b.id);
-      if (firstConfirmation && b.discount_applied) { const discount = (latest.discounts || []).find((x: Obj) => String(x.code).toUpperCase() === String(b.discount_applied).toUpperCase()); if (discount) discount.usage_count = Number(discount.usage_count || 0) + 1; }
-      const barber = (latest.operators || []).find((x: Obj) => Number(x.id) === Number(b.operator_id));
-      if (barber?.bale_chat_id && !b.bale_notified_at) { try { await send(token, String(barber.bale_chat_id), `🔔 پرداخت نوبت تأیید شد\nمشتری: ${b.customer_name}\nتاریخ: ${b.date} | ساعت: ${b.start_time}\nخدمات: ${(b.services || []).join('، ')}\nمبلغ: ${toman(b.amount)}`); b.bale_notified_at = new Date().toISOString(); b.notification_status = 'sent'; } catch { b.notification_status = 'failed'; } }
-      await saveDb(latest);
-      if (b.customer_chat_id && !b.customer_bale_notified_at) {
-        try {
-          await send(token, String(b.customer_chat_id), customerConfirmationText(b, latest), keyboard('customer'));
-          b.customer_bale_notified_at = new Date().toISOString();
-          await saveDb(latest);
-        } catch (error) {
-          console.error('Customer confirmation after Bale status-check payment failed:', error);
-        }
-      }
-      return send(token, chat, `✅ پرداخت با موفقیت از درگاه تأیید شد.\\nکد پیگیری: ${b.ref_id}`);
+    const external = String(invoice.external_order_id || '');
+    const amount = Number(invoice.base_price_toman ?? invoice.amount_toman ?? invoice.amount ?? 0);
+    if (external !== String(b.id) || amount !== Number(b.amount)) {
+      return send(token, chat, '⛔ اطلاعات فاکتور با رزرو شما مطابقت ندارد. موضوع برای بررسی ثبت شد.');
     }
-    return send(token, chat, `🕓 هنوز پرداخت تأیید نشده است.\nوضعیت درگاه: ${invoice.status || 'نامشخص'}\nکد: ${b.ref_id || b.id}`);
-  } catch (e: any) { return send(token, chat, `استعلام پرداخت ناموفق بود: ${e.message || 'خطای نامشخص'}`); }
+    if (String(invoice.status || '').toLowerCase() === 'paid') {
+      // Only the signed callback may finalize a booking after its atomic slot check.
+      return send(token, chat, '🟡 پرداخت در استعلام مستقیم درگاه دیده می‌شود؛ در انتظار تأیید نهایی سرور هستیم. به‌محض تکمیل بررسی و قطعی‌شدن نوبت، رسید رسمی ارسال می‌شود.\n🔖 کد پیگیری: ' + String(invoice.tracking_code || b.ref_id || b.id));
+    }
+    const status = String(invoice.status || 'نامشخص').toLowerCase();
+    const statusText = status === 'pending' ? 'در انتظار پرداخت' : status === 'expired' ? 'مهلت فاکتور به پایان رسیده' : status === 'cancelled' ? 'پرداخت لغو شده' : 'هنوز تأیید نشده';
+    return send(token, chat, `🕓 ${statusText}.\nوضعیت دریافتی از سرور درگاه: ${status}\n🔖 کد پیگیری: ${b.ref_id || b.id}`);
+  } catch (e: any) {
+    console.error('Bale server-side payment inquiry failed:', e);
+    return send(token, chat, '⚠️ ارتباط با سرور درگاه برقرار نشد؛ وضعیت پرداخت را موفق اعلام نمی‌کنیم. لطفاً کمی بعد دوباره استعلام بگیر.');
+  }
 }
 async function processText(token: string, chat: string, sender: string, text: string, db: Obj, role: Role, op: Obj | undefined, request: Request) {
   const session = await getSession(chat); const owner = role === 'owner'; const barber = role === 'barber' && Boolean(op); const ownId = Number(op?.id);
@@ -796,8 +791,8 @@ async function processText(token: string, chat: string, sender: string, text: st
         const site = String(process.env.NEXT_PUBLIC_SITE_URL || 'https://alef-barber.vercel.app').replace(/\/$/, '');
         const invoice = await createTcartInvoice({ credentials: { apiKey, callbackSecret: String(latest.salon_info?.tcart_callback_secret || process.env.TCART_CALLBACK_SECRET || '') }, amountToman: amount, title: `رزرو سالن الف - ${barberOp?.name || ''}`, externalOrderId: bookingId, buyerRef: phone, returnUrl: `${site}/?payment_status=success&booking_id=${bookingId}`, callbackUrl: `${site}/api/payment`, expiresMinutes: 5 });
         booking.tcart_invoice_id = invoice.invoiceId; booking.ref_id = invoice.trackingCode || bookingId; booking.payment_url = invoice.paymentUrl; await saveDb(latest); await clearSession(chat);
-        return send(token, chat, `🧾 پیش‌فاکتور رزرو شما آماده است\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\nبرای پرداخت روی لینک زیر بزن. پس از پرداخت، دکمه «بررسی وضعیت پرداخت» را بزن؛ وضعیت از خود درگاه استعلام می‌شود.\n\n💳 ${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🔄 بررسی وضعیت پرداخت', callback_data: `pay:check:${booking.id}` }], [{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
-      } catch (e: any) { await clearSession(chat); return send(token, chat, `صدور فاکتور ناموفق بود و نوبت ذخیره نشد.\n${e.message || 'خطای نامشخص'}`); }
+        return send(token, chat, `🧾✨ پیش‌فاکتور رزرو شما آماده شد!\n\n💈 ${booking.operator_name}\n📆 ${booking.date} | ⏰ ${booking.start_time} تا ${booking.end_time}\n✂️ ${booking.services.join('، ')}\n💰 مبلغ نهایی: ${toman(amount)}\n🔖 کد پیگیری: ${booking.ref_id}\n\n💳 برای پرداخت، لینک زیر را باز کن. بعد از پرداخت، وضعیت مستقیماً از سرور درگاه استعلام می‌شود؛ تا پیش از تأیید نهایی، نوبت قطعی نیست.\n\n💳 ${invoice.paymentUrl}`, { inline_keyboard: [[{ text: '🔄 بررسی وضعیت پرداخت', callback_data: `pay:check:${booking.id}` }], [{ text: '🏠 منوی اصلی', callback_data: 'menu' }]] });
+      } catch (e: any) { await clearSession(chat); return send(token, chat, `⚠️ صدور فاکتور انجام نشد و نوبت نهایی نشده است.\n${e.message || 'خطای نامشخص'}`); }
     
     } finally { await releaseLock(); }
   }

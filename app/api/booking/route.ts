@@ -616,71 +616,29 @@ export async function POST(req: Request) {
        ثبت کد پرداخت دستی و تایید نهایی
     ========================================= */
     if (body.action === 'submit_manual_payment_code') {
+      // A user-entered reference is a claim only; it must never confirm payment.
       const { booking_id, manual_ref } = body;
       const cleanRef = String(manual_ref || '').trim();
-
-      if (!cleanRef || cleanRef.length < 3) {
-        return NextResponse.json(
-          { error: 'کد رهگیری یا فیش وارد شده معتبر نیست.' },
-          { status: 400 }
-        );
+      if (!cleanRef || cleanRef.length < 3 || cleanRef.length > 120) {
+        return NextResponse.json({ error: 'کد پیگیری واردشده معتبر نیست.' }, { status: 400 });
       }
-
-      const booking = (db.bookings || []).find(
-        (b: any) => b.id === booking_id
-      );
-
-      if (booking) {
-        const wasAlreadyPaid = String(booking.payment_status || '').toUpperCase() === 'PAID';
-        if (wasAlreadyPaid && booking.notification_status === 'sent' &&
-            (!resolveCustomerChatIdForBooking(db, booking) || booking.customer_bale_notified_at)) {
-          return NextResponse.json({ success: true, alreadyPaid: true, booking });
-        }
-        booking.payment_status = 'PAID';
-        booking.status = 'CONFIRMED';
-        booking.paid_at = booking.paid_at || new Date().toISOString();
-        booking.ref_id = cleanRef;
-        resolveCustomerChatIdForBooking(db, booking);
-
-        if (!wasAlreadyPaid && booking.discount_applied) {
-          db.discounts = db.discounts || [];
-
-          const disc = db.discounts.find(
-            (d: any) => d.code === booking.discount_applied
-          );
-
-          if (disc) {
-            disc.usage_count = (disc.usage_count || 0) + 1;
-          }
-        }
-
-        const sent = booking.notification_status === 'sent' ? true : await sendBaleNotification(db, booking.operator_id, booking);
-        if (sent) {
-          booking.notification_status = 'sent';
-          booking.bale_notified_at = new Date().toISOString();
-        } else {
-          booking.notification_status = 'failed';
-        }
-
-        await saveDb(db);
-        if (booking.customer_chat_id && !booking.customer_bale_notified_at) {
-          const customerSent = await sendCustomerBaleConfirmation(db, booking);
-          if (customerSent) {
-            booking.customer_bale_notified_at = new Date().toISOString();
-            await saveDb(db);
-          }
-        }
-
-        return NextResponse.json({
-          success: true,
-          booking: { ...booking, customer_bale_notification_pending: Boolean(booking.customer_chat_id && !booking.customer_bale_notified_at) }
-        });
+      const booking = (db.bookings || []).find((b: any) => String(b.id) === String(booking_id));
+      if (!booking) return NextResponse.json({ error: 'نوبت پیدا نشد.' }, { status: 404 });
+      if (String(booking.payment_status || '').toUpperCase() === 'PAID') {
+        return NextResponse.json({ success: true, alreadyPaid: true, message: 'این پرداخت قبلاً از سمت سرور تأیید شده است.' });
       }
-
-      return NextResponse.json(
-        { error: 'سفارش یافت نشد.' },
-        { status: 404 }
-      );
+      booking.manual_payment_reference = cleanRef;
+      booking.manual_payment_submitted_at = new Date().toISOString();
+      booking.payment_status = 'MANUAL_REVIEW';
+      booking.status = 'PENDING_PAYMENT';
+      booking.payment_verification_method = null;
+      await saveDb(db);
+      return NextResponse.json({
+        success: true,
+        verified: false,
+        pending_review: true,
+        message: 'کد ثبت شد؛ پرداخت هنوز تأیید نشده و پس از بررسی معتبر یا استعلام درگاه اطلاع‌رسانی می‌شود.'
+      });
     }
 
     /* =========================================

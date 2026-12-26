@@ -338,7 +338,7 @@ export default function BookingPage() {
         setReceipt(data.booking);
         setCustomInvoice(null);
         try { sessionStorage.removeItem('alef_pending_payment'); } catch {}
-        showToast('پرداخت با موفقیت تأیید شد و نوبت قطعی است ✓', 'success');
+        showToast('🎉 پرداخت از سمت سرور تأیید شد؛ نوبتت قطعی شد!', 'success');
         void loadData();
         return true;
       }
@@ -1138,10 +1138,10 @@ export default function BookingPage() {
             </div>
 
             <div className="space-y-1">
-              <h3 className="text-lg font-black text-white">پرداخت با موفقیت تأیید شد!</h3>
-              <p className="text-xs text-emerald-300 font-black">نوبت شما با موفقیت قطعی و ثبت نهایی شد ✓</p>
+              <h3 className="text-lg font-black text-white">🎉 پرداخت تأیید شد!</h3>
+              <p className="text-xs text-emerald-300 font-black">نوبت شما قطعی و در سامانه ثبت نهایی شد 💚</p>
               <p className="text-[11px] text-emerald-300 font-bold">
-                {getFirstName(receipt.customer_name)} عزیز، نوبت شما در {salon.name || 'سالن پیرایش الف'} ثبت نهایی شد.
+                {getFirstName(receipt.customer_name)} عزیز، منتظر دیدارت در {salon.name || 'سالن پیرایش الف'} هستیم 🌿
               </p>
             </div>
 
