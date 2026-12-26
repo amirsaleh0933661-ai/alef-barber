@@ -879,6 +879,11 @@ async function processWebhook(request: Request) {
       await send(token, chat, '🌿 سلام! به ربات رسمی سالن پیرایش الف خوش آمدی.\\n\\nمی‌دانستی برای دفعه بعد لازم نیست وارد سایت شوی؟ می‌توانی همین‌جا از داخل ربات، آرایشگر و خدماتت را انتخاب کنی و نوبت بگیری. 💈📅\\n\\n🔔 با اتصال شماره، اطلاع‌رسانی‌های مربوط به نوبتت را همین‌جا دریافت می‌کنی و پیگیری نوبت برایت راحت‌تر می‌شود.\\n\\nفقط کافی است دکمه «اشتراک‌گذاری شماره تماس من» را بزنی و همان شماره‌ای را بفرستی که موقع رزرو در سایت ثبت کرده‌ای.\\n\\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: '📅 نوبت‌گیری از همین ربات' }], [{ text: 'ادامه بدون اتصال شماره' }]], resize_keyboard: true, one_time_keyboard: true });
       return NextResponse.json({ ok: true });
     }
+    if (text === '📅 نوبت‌گیری از همین ربات' || text === '📅 نوبت‌دهی با ربات') {
+      await clearSession(chat);
+      await showBarberMenu(token, chat, db);
+      return NextResponse.json({ ok: true });
+    }
     if (message?.contact) {
       const session = await getSession(chat);
       const contact = message.contact;
