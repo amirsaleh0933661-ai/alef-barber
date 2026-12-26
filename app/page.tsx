@@ -412,6 +412,10 @@ export default function BookingPage() {
     });
   };
 
+  const toggleClientTheme = () => {
+    setCurrentCustomerTheme({ mode: effectiveMode === 'dark' ? 'light' : 'dark' });
+  };
+
   const installApp = async () => {
     if (deferredInstallPrompt) {
       const promptEvent = deferredInstallPrompt;
