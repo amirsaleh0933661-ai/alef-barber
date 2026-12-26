@@ -195,6 +195,7 @@ export default function BookingPage() {
   const [cancelSuccessData, setCancelSuccessData] = useState<any>(null);
 
   const [customerThemeOverrides, setCustomerThemeOverrides] = useState<Record<string, { accent: 'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'; mode: 'dark' | 'light' }>>({});
+  const [customerStudioTheme, setCustomerStudioTheme] = useState<{ accent: 'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'; mode: 'dark' | 'light' } | null>(null);
   const [customerThemeReady, setCustomerThemeReady] = useState(false);
   const [showThemePanel, setShowThemePanel] = useState(false);
   const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<any>(null);
@@ -232,6 +233,13 @@ export default function BookingPage() {
 
   useEffect(() => {
     try {
+      const studioSaved = localStorage.getItem('alef_customer_studio_theme');
+      if (studioSaved) {
+        const value = JSON.parse(studioSaved);
+        if (value && ['silver','gold','copper','emerald','ivory'].includes(value.accent) && ['dark','light'].includes(value.mode)) {
+          setCustomerStudioTheme({ accent: value.accent, mode: value.mode });
+        }
+      }
       const saved = localStorage.getItem('alef_customer_themes_by_barber');
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -254,8 +262,10 @@ export default function BookingPage() {
     if (!customerThemeReady) return;
     try {
       localStorage.setItem('alef_customer_themes_by_barber', JSON.stringify(customerThemeOverrides));
+      if (customerStudioTheme) localStorage.setItem('alef_customer_studio_theme', JSON.stringify(customerStudioTheme));
+      else localStorage.removeItem('alef_customer_studio_theme');
     } catch {}
-  }, [customerThemeOverrides, customerThemeReady]);
+  }, [customerThemeOverrides, customerStudioTheme, customerThemeReady]);
 
   useEffect(() => {
     setCurrentYear(new Date().getFullYear());
@@ -391,7 +401,14 @@ export default function BookingPage() {
   }, [operatorId, db.services, bookingMode]);
 
   const setCurrentCustomerTheme = (patch: Partial<{ accent: 'silver' | 'gold' | 'copper' | 'emerald' | 'ivory'; mode: 'dark' | 'light' }>) => {
-    if (!hasSelectedBarber) return;
+    if (!hasSelectedBarber) {
+      setCustomerStudioTheme((previous) => ({
+        accent: previous?.accent || 'gold',
+        mode: previous?.mode || 'dark',
+        ...patch
+      }));
+      return;
+    }
     const barberKey = String(operatorId);
     setCustomerThemeOverrides((previous) => ({
       ...previous,
@@ -404,6 +421,10 @@ export default function BookingPage() {
   };
 
   const resetCurrentCustomerTheme = () => {
+    if (!hasSelectedBarber) {
+      setCustomerStudioTheme(null);
+      return;
+    }
     const barberKey = String(operatorId);
     setCustomerThemeOverrides((previous) => {
       const next = { ...previous };
@@ -439,10 +460,10 @@ export default function BookingPage() {
   const activeCustomerTheme = hasSelectedBarber ? customerThemeOverrides[String(operatorId)] : undefined;
   const effectiveAccent = hasSelectedBarber
     ? (activeCustomerTheme?.accent || currentOp.theme_accent || 'gold')
-    : 'gold';
+    : (customerStudioTheme?.accent || 'gold');
   const effectiveMode = hasSelectedBarber
     ? (activeCustomerTheme?.mode || currentOp.theme_mode || db.current_theme || 'dark')
-    : 'dark';
+    : (customerStudioTheme?.mode || 'dark');
   const isDark = effectiveMode === 'dark';
   const c = {
     bg: isDark ? 'bg-[#08090d]' : 'bg-[#f4f5f8]',
@@ -1264,7 +1285,7 @@ export default function BookingPage() {
               ))}
             </div>
             <div className="alef-theme-mode"><span>حالت نمایش</span><div><button type="button" className={effectiveMode === 'dark' ? 'active' : ''} onClick={() => setCurrentCustomerTheme({ mode: 'dark' })}><Moon size={15}/> تاریک</button><button type="button" className={effectiveMode === 'light' ? 'active' : ''} onClick={() => setCurrentCustomerTheme({ mode: 'light' })}><Sun size={15}/> روشن</button></div></div>
-            <div className="alef-theme-dialog-actions"><button type="button" className="alef-theme-reset" onClick={resetCurrentCustomerTheme}>بازگشت به تم آرایشگر</button><button type="button" className="alef-theme-save" onClick={() => setShowThemePanel(false)}>اعمال ظاهر</button></div>
+            <div className="alef-theme-dialog-actions"><button type="button" className="alef-theme-reset" onClick={resetCurrentCustomerTheme}>{hasSelectedBarber ? 'بازگشت به تم آرایشگر' : 'بازگشت به ظاهر پیش‌فرض سایت'}</button><button type="button" className="alef-theme-save" onClick={() => setShowThemePanel(false)}>اعمال ظاهر</button></div>
           </section>
         </div>
       )}
