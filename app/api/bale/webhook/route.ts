@@ -705,7 +705,7 @@ async function processText(token: string, chat: string, sender: string, text: st
     await clearSession(chat);
     if (role !== 'customer') return send(token, chat, menuText(role, op), keyboard(role));
     await setSession(chat, { step: 'customer_link_phone' });
-    return send(token, chat, '🔔 فعال‌سازی یادآوری نوبت در بله\\n\\nبرای اینکه رسید پرداخت، تأیید نوبت و یادآوری زمان مراجعه را همین‌جا دریافت کنی، دکمه زیر را بزن و شماره‌ای را که هنگام رزرو در سایت ثبت کردی به اشتراک بگذار.\\n\\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', {
+    return send(token, chat, '🌿 سلام! به ربات رسمی سالن پیرایش الف خوش آمدی.\\n\\nاینجا می‌توانی نوبت‌هایت را پیگیری کنی و حتی برای دفعه بعد، بدون ورود به سایت، مستقیم از همین ربات نوبت بگیری. 💈📅\\n\\n🔔 با اتصال شماره، اطلاع‌رسانی‌های مربوط به نوبتت را همین‌جا دریافت می‌کنی تا پیگیری نوبتت راحت‌تر باشد.\\n\\nفقط کافیه دکمه «اشتراک‌گذاری شماره تماس من» رو بزنی و همان شماره‌ای را بفرستی که موقع رزرو در سایت ثبت کردی.\\n\\n🔒 شماره فقط برای شناسایی رزروهای خودت استفاده می‌شود.', {
       keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: '📅 نوبت‌دهی با ربات' }], [{ text: 'انصراف' }]],
       resize_keyboard: true,
       one_time_keyboard: true
@@ -743,7 +743,7 @@ async function processText(token: string, chat: string, sender: string, text: st
         if (resent) return send(token, chat, 'رسید تأیید پرداخت و اطلاعات نوبت دوباره ارسال شد.', keyboard('customer'));
       } catch (error) { console.error('Pending customer confirmation retry failed:', error); }
       await setSession(chat, { step: 'customer_link_phone' });
-      return send(token, chat, '🤖 ربات رسمی سالن پیرایش الف\n\nبرای اتصال حساب بله به نوبت‌ها، دریافت رسید پرداخت و یادآوری خودکار، دکمه «اشتراک‌گذاری شماره تماس» را بزن. فقط شماره‌ای را ارسال کن که هنگام رزرو در سایت وارد می‌کنی.\n\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شود.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: 'ادامه بدون اتصال شماره' }]], resize_keyboard: true, one_time_keyboard: true });
+      return send(token, chat, '🌿 سلام! به ربات رسمی سالن پیرایش الف خوش آمدی.\n\nمی‌دونستی برای دفعه بعد لازم نیست وارد سایت بشی؟ می‌تونی همین‌جا از داخل ربات، آرایشگر و خدماتت رو انتخاب کنی و نوبت بگیری. 💈📅\n\n🔔 با اتصال شماره، اطلاع‌رسانی‌های مربوط به نوبتت رو همین‌جا دریافت می‌کنی و خیالت از بابت پیگیری نوبت راحت‌تره.\n\nفقط کافیه دکمه «اشتراک‌گذاری شماره تماس من» رو بزنی و همون شماره‌ای رو بفرستی که موقع رزرو در سایت ثبت کردی.\n\n🔒 شماره فقط برای تطبیق رزروهای خودت استفاده می‌شه.', { keyboard: [[{ text: '📲 اشتراک‌گذاری شماره تماس من', request_contact: true }], [{ text: '📅 نوبت‌گیری از همین ربات' }], [{ text: 'ادامه بدون اتصال شماره' }]], resize_keyboard: true, one_time_keyboard: true });
     }
     return send(token, chat, menuText(role, op), keyboard(role));
   }
