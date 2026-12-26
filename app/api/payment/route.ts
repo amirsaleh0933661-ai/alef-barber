@@ -43,7 +43,7 @@ async function sendCustomerBaleConfirmation(db: any, booking: any): Promise<bool
   const salon = db.salon_info || {};
   const operator = (db.operators || []).find((item: any) => Number(item.id) === Number(booking.operator_id));
   const services = Array.isArray(booking.services) ? booking.services.join('، ') : String(booking.services || '-');
-  const message = `🎉 پرداخت شما با موفقیت تأیید شد؛ نوبتتان قطعی است!
+  const message = `🎉✨ پرداخت شما از سمت سرور درگاه تأیید شد؛ نوبتتان قطعی است. 💚
 
 🌿 از انتخاب سالن ${salon.name || 'الف'} سپاسگزاریم.
 
@@ -64,7 +64,7 @@ async function sendCustomerBaleConfirmation(db: any, booking: any): Promise<bool
 ۵) کد پیگیری را تا پایان مراجعه نگه دارید.
 
 ${salon.arrival_rule ? `📍 توضیح سالن: ${String(salon.arrival_rule)}\\n` : ''}${salon.cancellation_rule ? `📌 قوانین سالن: ${String(salon.cancellation_rule)}\\n` : ''}${salon.address ? `🏠 آدرس سالن: ${String(salon.address)}\\n` : ''}${salon.map_url ? `🗺 مسیر سالن: ${String(salon.map_url)}\\n` : ''}
-منتظر دیدارتان هستیم ❤️`;
+🌸 از اعتمادتان سپاسگزاریم؛ مشتاق دیدارتان هستیم!`;
   try {
     const response = await fetch(`https://tapi.bale.ai/bot${token}/sendMessage`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -174,7 +174,7 @@ async function sendBaleNotification(db: any, booking: any) {
       return false;
     }
 
-    const message = `🔔 نوبت جدید و پرداخت موفق!
+    const message = `🔔✨ نوبت جدید با پرداخت تأییدشده
 
 👤 مشتری: ${booking.customer_name || '-'}
 📞 شماره تماس: ${booking.customer_phone || '-'}
@@ -184,7 +184,7 @@ async function sendBaleNotification(db: any, booking: any) {
 ⏰ ساعت: ${booking.start_time || '-'} الی ${booking.end_time || '-'}
 💰 مبلغ پرداختی: ${Number(booking.amount || 0).toLocaleString('fa-IR')} تومان
 
-✅ پرداخت با موفقیت تأیید شد.`;
+🟢 وضعیت پرداخت: تأییدشده از سمت سرور درگاه`;
 
     let allSent = true;
     for (const chatId of chatIds) {
