@@ -17,10 +17,37 @@ redis.call('SET', KEYS[1], cjson.encode(nextData))
 return currentVersion + 1
 `;
 
+const COLLECTION_KEYS = [
+  'operators',
+  'services',
+  'discounts',
+  'slots',
+  'bookings',
+  'shifts',
+  'intervals',
+  'portfolios',
+  'off_days',
+  'customer_bale_links',
+];
+
 export function normalizeDbVersion<T extends Record<string, any>>(data: T): T & { _version: number } {
   const record = data as Record<string, any>;
   const version = Number(record._version ?? 0);
   record._version = Number.isSafeInteger(version) && version >= 0 ? version : 0;
+
+  // Older/manual Redis records may contain keyed objects instead of arrays.
+  // Normalize collection fields once at the data boundary so both API routes
+  // and the UI can safely use .filter(), .find(), .map(), and .some().
+  for (const key of COLLECTION_KEYS) {
+    const value = record[key];
+    if (Array.isArray(value)) continue;
+    if (value && typeof value === 'object') {
+      record[key] = Object.values(value);
+    } else {
+      record[key] = [];
+    }
+  }
+
   return record as T & { _version: number };
 }
 
