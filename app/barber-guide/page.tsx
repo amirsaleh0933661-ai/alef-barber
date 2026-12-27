@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import {
-  ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, Clock3, MessageCircle,
-  ShieldCheck, Smartphone, UserRound, Bell, CreditCard, Scissors, HelpCircle,
+  ArrowLeft, CalendarDays, ChevronDown, MessageCircle,
+  ShieldCheck, Smartphone, UserRound, Bell, Scissors, HelpCircle,
   ExternalLink, Copy, LockKeyhole, ClipboardList, Sparkles
 } from "lucide-react";
 
