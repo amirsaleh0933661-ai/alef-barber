@@ -133,7 +133,7 @@ export default function BarberGuidePage() {
             <div className="mb-3 text-[11px] font-black text-slate-400">دسترسی سریع به آموزش‌ها</div>
             <nav className="grid grid-cols-2 gap-2 lg:grid-cols-1">
               {sections.map(({ id, label, icon: Icon }) => (
-                <a key={id} href={\`#\${id}\`} className="flex items-center gap-2 rounded-xl border border-white/5 bg-white/[0.025] px-3 py-2.5 text-[11px] font-bold text-slate-300 transition hover:border-amber-200/20 hover:bg-amber-200/5 hover:text-amber-100">
+                <a key={id} href={`#${id}`} className="flex items-center gap-2 rounded-xl border border-white/5 bg-white/[0.025] px-3 py-2.5 text-[11px] font-bold text-slate-300 transition hover:border-amber-200/20 hover:bg-amber-200/5 hover:text-amber-100">
                   <Icon size={15} className="text-amber-200" />{label}
                 </a>
               ))}
@@ -156,11 +156,11 @@ export default function BarberGuidePage() {
                   <div className="text-xs font-black">پیشرفت راه‌اندازی حساب</div>
                   <div className="font-mono text-xs font-black text-amber-200">{progress.toLocaleString("fa-IR")}٪</div>
                 </div>
-                <div className="mb-4 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-l from-amber-200 to-amber-500 transition-all" style={{ width: \`\${progress}%\` }} /></div>
+                <div className="mb-4 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-l from-amber-200 to-amber-500 transition-all" style={{ width: `${progress}%` }} /></div>
                 <div className="space-y-2">
                   {quickTasks.map((task) => {
                     const done = checked.includes(task);
-                    return <button key={task} type="button" onClick={() => toggleTask(task)} className={\`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-right text-xs transition \${done ? "border-emerald-300/20 bg-emerald-300/[0.06] text-emerald-100" : "border-white/10 bg-black/10 text-slate-300 hover:border-amber-200/20"}\`}>
+                    return <button key={task} type="button" onClick={() => toggleTask(task)} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-right text-xs transition ${done ? "border-emerald-300/20 bg-emerald-300/[0.06] text-emerald-100" : "border-white/10 bg-black/10 text-slate-300 hover:border-amber-200/20"}`}>
                       {done ? <CheckCircle2 size={18} className="shrink-0 text-emerald-300" /> : <Circle size={18} className="shrink-0 text-slate-500" />}
                       <span>{task}</span>
                     </button>;
@@ -277,7 +277,7 @@ export default function BarberGuidePage() {
                 {faqs.map(([q, a], i) => (
                   <div key={q} className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.035]">
                     <button type="button" onClick={() => setOpenFaq(openFaq === i ? null : i)} aria-expanded={openFaq === i} className="flex w-full items-center justify-between gap-3 px-4 py-4 text-right text-xs font-extrabold sm:text-sm">
-                      <span>{q}</span><ChevronDown size={17} className={\`shrink-0 text-amber-200 transition \${openFaq === i ? "rotate-180" : ""}\`} />
+                      <span>{q}</span><ChevronDown size={17} className={`shrink-0 text-amber-200 transition ${openFaq === i ? "rotate-180" : ""}`} />
                     </button>
                     {openFaq === i && <p className="border-t border-white/10 px-4 py-3 text-xs leading-7 text-slate-400">{a}</p>}
                   </div>
